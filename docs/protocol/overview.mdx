@@ -3,11 +3,31 @@ title: "Overview"
 description: "How callers, the host and agents talk"
 ---
 
-FAP ("for agent protocol") has two wires. The call surface sits between a caller and a host, and the agent wire sits between the host and one agent process.
+FAP ("for agent protocol") has three wires. The call surface sits between a caller and a host. The agent wire sits between the host and one agent process. The link carries the call surface to a host on another machine.
 
-A third wire, the link, carries the call surface between hosts. A caller needs no knowledge of the agent, and an agent needs no code from the host's repo.
+A caller needs no knowledge of the agent, and an agent needs no code from the host's repo.
 
 This page maps all three wires. Each one has its own page in this section, linked at the bottom.
+
+## Terms
+
+The pages in this section use these words the same way throughout.
+
+| Term | Meaning |
+|---|---|
+| Caller | The program that makes calls: a script, an orchestrator or another agent. |
+| Host | The program that answers calls, starts agent processes and keeps threads. The reference host is [omo-harness](https://github.com/sisyphuslabs/omo-harness-skill). |
+| Agent | The process that does the work and speaks the agent wire. |
+| Harness | An agent as the host lists it. `harnesses()` lists them, and `thread_create` takes one by its id. |
+| Surface | One way of running a harness, such as an SDK or a one-shot print mode. A thread keeps the surface it was created on. |
+| Thread | One conversation with one agent. |
+| Turn | One prompt and everything the agent does until its `turn_ended`. |
+| Runner | The background process the host starts per thread. It takes queued turns in order and exits when the queue is empty. |
+| Receipt | The answer to a message you sent. It says how to wait for the turn. |
+| Device | A named machine. `device(name)` returns the same calls, run there. |
+| Link | The connection from a caller to a host, on this machine or another one. |
+| State folder | Where the host keeps threads, written `<state_dir>` in paths. It's `~/.local/state/omo-harness` unless `OMO_HARNESS_STATE` names another. |
+| Workspace | The folder a client works in. New threads run there, and a client sees only its workspace's threads unless a call passes `all_scope: true`. |
 
 ## The whole flow
 
@@ -87,9 +107,9 @@ Before any frame, the launch environment tells the agent what the turn runs with
 |---|---|---|
 | `FAP_VERSION` | yes | The wire version, `1` |
 | `FAP_THREAD` | yes | The thread this process serves |
-| `FAP_MODEL` | yes | The model to use. FAP passes it on and checks nothing |
-| `FAP_PRESET` | yes | The permission preset |
-| `FAP_REASONING` | yes | The reasoning level |
+| `FAP_MODEL` | yes | The model to use, or `default` when the caller named none. FAP passes it on and checks nothing |
+| `FAP_PRESET` | yes | The permission preset, `full-access` unless the caller chose another |
+| `FAP_REASONING` | no | The reasoning level. Set when the caller asked for one |
 | `FAP_SESSION` | no | Set when resuming. The `id` from the last `session` frame |
 | `FAP_SESSION_FILE` | no | Set when resuming. The `file` from the last `session` frame |
 
@@ -245,11 +265,11 @@ The link speaks JSON-RPC 2.0, one object per line, with `"jsonrpc": "2.0"` on ev
 | `params.versions` | list of positive integers | on `hello` | The link versions the caller speaks |
 | `params.op` | string | on `call` | The call's name, such as `thread_read` |
 | `params.params` | object | on `call` | The call's own parameters |
-| `params.env_given` | boolean | no | Sent only with calls the registry marks |
+| `params.env_given` | boolean | no | Whether the client was made with `connect({ env })`. Sent only with the calls the registry marks for it |
 | `params.env` | object of strings | no | Values a client made with `connect({ env })` hands over |
 | `params.selector` | `"exact"` or `"bare"` | no | Whether a thread is named by its whole id |
 | `params.thread` | string | on `subscribe` | The thread to follow |
-| `params.from_seq` | integer, 0 or more | no | Start after this `seq` |
+| `params.from_seq` | integer, 0 or more | no | Start at this `seq` |
 | `params.from_turn` | string | no | Start at this turn |
 | `params.replay` | boolean | no | Replay stored events |
 | `params.until_idle` | boolean | no | End at `idle` |
@@ -273,7 +293,7 @@ The link speaks JSON-RPC 2.0, one object per line, with `"jsonrpc": "2.0"` on ev
 | `error.message` | string | with `error` | What went wrong |
 | `error.data` | object | no | More detail |
 | `params.sub` | positive integer | on `event` and `end` | The subscription |
-| `params.event` | object | on `event` | One event. The first one is `{ kind: "cursor", seq }` |
+| `params.event` | object | on `event` | One event. The first one is `{ kind: "cursor", seq }`, and the events that follow start after that `seq` |
 | `params.error` | object | no | On `end`, an error body with `code`, `message`, `next_action?` and `details?` |
 
 [Other machines](/protocol/link) covers the link in full.
@@ -282,7 +302,7 @@ The link speaks JSON-RPC 2.0, one object per line, with `"jsonrpc": "2.0"` on ev
 
 A thread is created by `thread_create` and lives until `thread_close`. It's addressed by its id, a unique id prefix, its name, or `<device>/<whole-id>`.
 
-Only a bare selector accepts a prefix or a name. A qualified address needs the whole thread UUID on that device.
+A value with no device in front is called a bare selector, and only a bare selector accepts a prefix or a name. An address with a device in front is qualified, and it needs the whole thread UUID on that device.
 
 A turn is one prompt and everything until its `turn_ended`. Each turn has an id (`t0001`, `t0002`, ...) and writes one `result.json`.
 
@@ -314,11 +334,11 @@ sequenceDiagram
 
 Storing the conversation under the session id is the agent's job. An agent that never sends `session` starts fresh after each restart.
 
-The first message of a conversation carries a context paragraph from the caller ahead of the caller's text. An agent that wants only the caller's words reads the text after the first blank line of that message.
+When a thread has a parent, because it was created from inside an omo session or its create named one in `parent`, the first message of its conversation carries a context paragraph ahead of the caller's text. An agent that wants only the caller's words reads the text after the first blank line of that message. [Prompt turn](/protocol/prompt-turn#the-first-message) has the details.
 
 ## How a caller is woken
 
-Every create with a prompt and every send answers with a receipt. A caller arms the receipt's `watch_command` as a monitor rather than polling.
+Every create with a prompt and every send answers with a receipt. A caller runs the receipt's `watch_command` in the background, as a monitor, and is woken when it prints `turn_ended` or exits. Nothing polls.
 
 <img className="block dark:hidden" src="/images/diagrams/overview-3-light.svg" alt="overview-3 diagram" />
 <img className="hidden dark:block" src="/images/diagrams/overview-3-dark.svg" alt="overview-3 diagram" />
@@ -445,12 +465,12 @@ if (made.kind === "error") throw new Error(`${made.error.code}: ${made.error.nex
 const read = await harness.thread_read({ thread: made.thread.thread, wait_ms: 120_000 })
 ```
 
-On the agent's stdin and stdout the turn reads like this. Lines starting `>` are from the host and lines starting `<` are from the agent.
+On the agent's stdin and stdout the turn reads like this. Lines starting `>` are from the host and lines starting `<` are from the agent. The ids are shortened; the host sends UUIDs.
 
 ```text
 > {"type":"hello","id":"h1","fap":1}
 < {"type":"ready","id":"h1"}
-> {"type":"prompt","id":"p1","turn_id":"t0001","message":"...context...\n\nReply with: pong"}
+> {"type":"prompt","id":"p1","turn_id":"t0001","message":"Reply with: pong"}
 < {"type":"ack","id":"p1","status":"active"}
 < {"type":"session","id":"sess-42"}
 < {"type":"assistant","text":"pong"}
