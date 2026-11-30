@@ -7,7 +7,14 @@ Every FAP call answers either `{ kind: "ok", ... }` or `{ kind: "error", error: 
 
 Act on `next_action`. It names the call that fixes the problem.
 
-This page covers the error answer, every error code, the pipe route's error frames, and how a failed call to another machine tells you whether it ran. For the calls themselves, see the [FAP reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md). For routes and frames between machines, see [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md).
+```js
+const made = await fap.thread_create({ harness: "claude", prompt: "Fix the failing test" })
+if (made.kind === "error") {
+  console.error(made.error.code, made.error.message, made.error.next_action)
+}
+```
+
+This page covers the error answer, every error code, the pipe route's error frames, and how a failed call to another machine tells you whether it ran. If you only call agents on your own machine, the first two sections are all you need. For the calls themselves, see the [FAP reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md). For routes and frames between machines, see [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md).
 
 ## The error answer
 
@@ -62,6 +69,8 @@ These keys are the ones the sources name. Others may appear.
 | `details.supported` | | no | For `unsupported`: the values the harness does offer. |
 | `details.surfaces` | list | no | For `unsupported` on create: `[{ id, reason, next_action? }]` for every surface that can't run. |
 | `details.path`, `details.needs` | | no | For `invalid_arguments` on a `json_schema`: where the schema breaks the strict rules and what it needs. |
+| `details.unknown`, `details.accepted` | lists of strings | no | For `invalid_arguments` on an unknown parameter: the names that were refused and the names the call takes. |
+| `details.harnesses` | list of strings | no | For `invalid_arguments` on a missing or unknown `harness`: the harness ids that machine has. |
 | `details.op`, `details.host_revision` | | no | For an op the far machine's `hello` didn't list. `host_revision` is `null` when that skill reported none. |
 | `details.recorded_host_id`, `details.reported_host_id` | string | no | For `host_changed`: the id on record and the one the machine reports now. |
 
@@ -81,8 +90,8 @@ The full list lives in `ERROR_CODES` in [result.ts](https://github.com/sisyphusl
 | `message_too_large` | A message is over 32768 bytes. | That's the message limit. | Put the long text in a file and name the file. |
 | `cursor_stale` | The cursor doesn't point into the transcript. | The cursor you passed isn't valid for this thread's transcript. | Read the thread again without that cursor. |
 | `idempotency_conflict` | Same key, different arguments. | The key was used before with other arguments. | Use a new key, or repeat the first call's arguments. |
-| `unsupported` | The agent or route can't do this. | The harness lacks a preset, level, steer, fork, a model list or an event stream, or there's no `hc` or `ssh` to reach a machine. Link reasons such as `no_pipe` also land here. | Read `details` for the harness, the wanted value and `supported`. For steer, send `follow_up` or interrupt first. |
-| `closed` | The thread is closed. | The thread is closing or archived. | Create a new thread. |
+| `unsupported` | The agent or route can't do this. | The harness lacks a preset, level, steer, fork, a model list or an event stream, or there's neither `hc` (herdr-core, a terminal multiplexer) nor `ssh` to reach a machine. Link reasons such as `no_pipe` also land here. | Read `details` for the harness, the wanted value and `supported`. For steer, send `follow_up` or interrupt first. |
+| `closed` | The thread is closed. | The thread is closing or archived, and the call would change it. You get this when you name the thread by its id. Its name and alias were freed when it closed, so they answer `not_found`. | Create a new thread. `thread_read` still reads a closed thread by its id. |
 | `harness_unavailable` | The agent can't run. | Its binary isn't on that machine, or its model list failed. | Install the agent, then check `harnesses()`. |
 | `device_unavailable` | Another machine, or the relay, didn't answer. | The link failed, or a call that changes something may have run. The thread or pointer is kept. | Follow `next_action`. Read `details.link` and `details.reason`, then [Link failure reasons](#link-failure-reasons). |
 | `expected_turn_mismatch` | Another turn came first. | `expected_turn_id` isn't the running turn. | Read the thread and send again. |
@@ -326,7 +335,7 @@ if (made.kind === "error") {
   throw new Error(`${code}: ${message} ${next_action ?? ""}`)
 }
 
-const read = await harness.thread_read({ thread: made.thread.thread, wait_ms: 120_000 })
+const read = await far.thread_read({ thread: made.thread.thread, wait_ms: 120_000 })
 ```
 
 If the pipe ended after the create went out, the answer looks like this. The `next_action` text comes from `recoveryAction` in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts).
