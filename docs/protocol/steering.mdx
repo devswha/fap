@@ -157,8 +157,8 @@ When a steer reaches the running turn, the thread's event stream carries a `stee
 
 ### Steer flow
 
-<img className="block dark:hidden" src="/images/diagrams/steering-light.svg" alt="steering diagram" />
-<img className="hidden dark:block" src="/images/diagrams/steering-dark.svg" alt="steering diagram" />
+<img className="block dark:hidden" src="/images/diagrams/steering-light.svg" alt="Diagram: Steer flow" />
+<img className="hidden dark:block" src="/images/diagrams/steering-dark.svg" alt="Diagram: Steer flow" />
 
 <Accordion title="Mermaid source">
 
@@ -248,8 +248,8 @@ An interrupted turn whose process doesn't stop within `OMO_HARNESS_KILL_AFTER_MS
 
 ### Abort flow
 
-<img className="block dark:hidden" src="/images/diagrams/steering-2-light.svg" alt="steering-2 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/steering-2-dark.svg" alt="steering-2 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/steering-2-light.svg" alt="Diagram: Abort flow" />
+<img className="hidden dark:block" src="/images/diagrams/steering-2-dark.svg" alt="Diagram: Abort flow" />
 
 <Accordion title="Mermaid source">
 
@@ -301,8 +301,8 @@ A device thread is retracted on its machine. An `omo` thread of the thread tools
 
 ### Retract flow
 
-<img className="block dark:hidden" src="/images/diagrams/steering-3-light.svg" alt="steering-3 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/steering-3-dark.svg" alt="steering-3 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/steering-3-light.svg" alt="Diagram: Retract flow" />
+<img className="hidden dark:block" src="/images/diagrams/steering-3-dark.svg" alt="Diagram: Retract flow" />
 
 <Accordion title="Mermaid source">
 
@@ -352,8 +352,8 @@ sequenceDiagram
 
 Both calls answer `{ kind: "ok", thread }`, where `thread` is the thread view with its new `model` or `reasoning`. On a FAP agent the new values reach the next process through `FAP_MODEL` and `FAP_REASONING`. A harness whose capabilities include `live_reconfigure: true` gets the change in the running conversation at its next turn.
 
-<img className="block dark:hidden" src="/images/diagrams/steering-4-light.svg" alt="steering-4 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/steering-4-dark.svg" alt="steering-4 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/steering-4-light.svg" alt="Diagram: Changing the model mid-thread" />
+<img className="hidden dark:block" src="/images/diagrams/steering-4-dark.svg" alt="Diagram: Changing the model mid-thread" />
 
 <Accordion title="Mermaid source">
 

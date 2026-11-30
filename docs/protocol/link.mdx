@@ -61,8 +61,8 @@ The choice follows this order, as described in [references/link.md](https://gith
 
 A pipe is chosen by opening it and asking `hello`. A valid answer selects it, and any other failure to open the pipe fails the call without trying another route.
 
-<img className="block dark:hidden" src="/images/diagrams/link-light.svg" alt="link diagram" />
-<img className="hidden dark:block" src="/images/diagrams/link-dark.svg" alt="link diagram" />
+<img className="block dark:hidden" src="/images/diagrams/link-light.svg" alt="Diagram: Routes" />
+<img className="hidden dark:block" src="/images/diagrams/link-dark.svg" alt="Diagram: Routes" />
 
 <Accordion title="Mermaid source">
 
@@ -309,8 +309,8 @@ The file [frames.ndjson](https://github.com/sisyphuslabs/omo-harness-skill/blob/
 
 ## Call flow
 
-<img className="block dark:hidden" src="/images/diagrams/link-2-light.svg" alt="link-2 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/link-2-dark.svg" alt="link-2 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/link-2-light.svg" alt="Diagram: Call flow" />
+<img className="hidden dark:block" src="/images/diagrams/link-2-dark.svg" alt="Diagram: Call flow" />
 
 <Accordion title="Mermaid source">
 
@@ -339,8 +339,8 @@ A call past its deadline is given up alone when the host has sent anything since
 
 Flow control is credit based. The caller opens a subscription with 64 credits and tops the window up when 32 are left, so a slow reader only holds back its own stream.
 
-<img className="block dark:hidden" src="/images/diagrams/link-3-light.svg" alt="link-3 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/link-3-dark.svg" alt="link-3 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/link-3-light.svg" alt="Diagram: Subscription flow" />
+<img className="hidden dark:block" src="/images/diagrams/link-3-dark.svg" alt="Diagram: Subscription flow" />
 
 <Accordion title="Mermaid source">
 
@@ -367,8 +367,8 @@ The first redial goes at once. If it's lost again with no new value in between, 
 
 A redial that stayed up longer than eight seconds resets the run. A pipe that died before the first cursor came back ends the subscription with `cursor_unknown` when the caller gave no `from_seq`, `from_turn` or `replay`.
 
-<img className="block dark:hidden" src="/images/diagrams/link-4-light.svg" alt="link-4 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/link-4-dark.svg" alt="link-4 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/link-4-light.svg" alt="Diagram: a subscription redials on a fresh pipe" />
+<img className="hidden dark:block" src="/images/diagrams/link-4-dark.svg" alt="Diagram: a subscription redials on a fresh pipe" />
 
 <Accordion title="Mermaid source">
 
@@ -393,8 +393,8 @@ After 60 000 ms with no call and no subscription, `cli.ts link serve` says goodb
 
 A quiet subscription keeps it serving. The caller also sends nothing new on a pipe it has seen idle for a minute, and opens a fresh one instead.
 
-<img className="block dark:hidden" src="/images/diagrams/link-5-light.svg" alt="link-5 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/link-5-dark.svg" alt="link-5 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/link-5-light.svg" alt="Diagram: Goodbye and close flow" />
+<img className="hidden dark:block" src="/images/diagrams/link-5-dark.svg" alt="Diagram: Goodbye and close flow" />
 
 <Accordion title="Mermaid source">
 
@@ -427,8 +427,8 @@ On the pipe route, an unanswered `read` call is sent once more on a fresh pipe. 
 
 A write that may have run becomes `device_unavailable` with `details.reason: "delivery_unknown"` and `details.prior_effect: true`. The SDK never sends it a second time.
 
-<img className="block dark:hidden" src="/images/diagrams/link-6-light.svg" alt="link-6 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/link-6-dark.svg" alt="link-6 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/link-6-light.svg" alt="Diagram: When a call fails" />
+<img className="hidden dark:block" src="/images/diagrams/link-6-dark.svg" alt="Diagram: When a call fails" />
 
 <Accordion title="Mermaid source">
 

@@ -214,8 +214,8 @@ The host never sends more events than the caller granted. The caller opens a sub
 
 One agent process serves one thread while turns keep coming. It gets `hello` before every other frame and is stopped by closing stdin when no turn is queued. The "Harness runner" in the diagrams is the host's runner, the background process that drives a thread's turns.
 
-<img className="block dark:hidden" src="/images/diagrams/roadmap-light.svg" alt="roadmap diagram" />
-<img className="hidden dark:block" src="/images/diagrams/roadmap-dark.svg" alt="roadmap diagram" />
+<img className="block dark:hidden" src="/images/diagrams/roadmap-light.svg" alt="Diagram: One agent turn over the agent wire" />
+<img className="hidden dark:block" src="/images/diagrams/roadmap-dark.svg" alt="Diagram: One agent turn over the agent wire" />
 
 <Accordion title="Mermaid source">
 
@@ -242,8 +242,8 @@ sequenceDiagram
 
 A steer only goes to an agent whose spec says `"steer": true`. An abort ends the turn with status `interrupted`.
 
-<img className="block dark:hidden" src="/images/diagrams/roadmap-2-light.svg" alt="roadmap-2 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/roadmap-2-dark.svg" alt="roadmap-2 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/roadmap-2-light.svg" alt="Diagram: Steer and abort during a turn" />
+<img className="hidden dark:block" src="/images/diagrams/roadmap-2-dark.svg" alt="Diagram: Steer and abort during a turn" />
 
 <Accordion title="Mermaid source">
 
@@ -265,8 +265,8 @@ sequenceDiagram
 
 The caller asks `hello` first, and a valid answer selects the pipe. After 60000 ms with no call and no subscription, the host says goodbye and answers later requests with code 2.
 
-<img className="block dark:hidden" src="/images/diagrams/roadmap-3-light.svg" alt="roadmap-3 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/roadmap-3-dark.svg" alt="roadmap-3 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/roadmap-3-light.svg" alt="Diagram: A call and a subscription over the pipe route" />
+<img className="hidden dark:block" src="/images/diagrams/roadmap-3-dark.svg" alt="Diagram: A call and a subscription over the pipe route" />
 
 <Accordion title="Mermaid source">
 

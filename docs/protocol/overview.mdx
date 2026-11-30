@@ -33,8 +33,8 @@ The pages in this section use these words the same way throughout.
 
 A caller creates a thread with a prompt. The host starts the agent process, greets it, hands it the prompt and records what it streams back until the turn ends.
 
-<img className="block dark:hidden" src="/images/diagrams/overview-light.svg" alt="overview diagram" />
-<img className="hidden dark:block" src="/images/diagrams/overview-dark.svg" alt="overview diagram" />
+<img className="block dark:hidden" src="/images/diagrams/overview-light.svg" alt="Diagram: The whole flow" />
+<img className="hidden dark:block" src="/images/diagrams/overview-dark.svg" alt="Diagram: The whole flow" />
 
 <Accordion title="Mermaid source">
 
@@ -308,8 +308,8 @@ A turn is one prompt and everything until its `turn_ended`. Each turn has an id 
 
 An agent process serves one thread while turns keep coming. It's stopped when the queue is empty (its stdin closes) and started again for the next turn, resuming through the `session` frame.
 
-<img className="block dark:hidden" src="/images/diagrams/overview-2-light.svg" alt="overview-2 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/overview-2-dark.svg" alt="overview-2 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/overview-2-light.svg" alt="Diagram: Lifecycles" />
+<img className="hidden dark:block" src="/images/diagrams/overview-2-dark.svg" alt="Diagram: Lifecycles" />
 
 <Accordion title="Mermaid source">
 
@@ -340,8 +340,8 @@ When a thread has a parent, because it was created from inside an omo session or
 
 Every create with a prompt and every send answers with a receipt. A caller runs the receipt's `watch_command` in the background, as a monitor, and is woken when it prints `turn_ended` or exits. Nothing polls.
 
-<img className="block dark:hidden" src="/images/diagrams/overview-3-light.svg" alt="overview-3 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/overview-3-dark.svg" alt="overview-3 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/overview-3-light.svg" alt="Diagram: How a caller is woken" />
+<img className="hidden dark:block" src="/images/diagrams/overview-3-dark.svg" alt="Diagram: How a caller is woken" />
 
 <Accordion title="Mermaid source">
 
@@ -368,8 +368,8 @@ sequenceDiagram
 
 A call to another machine first opens a link and sends `hello`. A valid answer selects the pipe, and later calls ride it.
 
-<img className="block dark:hidden" src="/images/diagrams/overview-4-light.svg" alt="overview-4 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/overview-4-dark.svg" alt="overview-4 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/overview-4-light.svg" alt="Diagram: Calls to another machine" />
+<img className="hidden dark:block" src="/images/diagrams/overview-4-dark.svg" alt="Diagram: Calls to another machine" />
 
 <Accordion title="Mermaid source">
 

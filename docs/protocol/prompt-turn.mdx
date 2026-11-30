@@ -9,8 +9,8 @@ This page covers both ends of a turn. A caller sends a message with `thread_send
 
 The agent wire is described in full in [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md), and its frames are listed in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
 
-<img className="block dark:hidden" src="/images/diagrams/prompt-turn-light.svg" alt="prompt-turn diagram" />
-<img className="hidden dark:block" src="/images/diagrams/prompt-turn-dark.svg" alt="prompt-turn diagram" />
+<img className="block dark:hidden" src="/images/diagrams/prompt-turn-light.svg" alt="Diagram: a prompt, its ack, the turn's events and turn_ended" />
+<img className="hidden dark:block" src="/images/diagrams/prompt-turn-dark.svg" alt="Diagram: a prompt, its ack, the turn's events and turn_ended" />
 
 <Accordion title="Mermaid source">
 
@@ -37,8 +37,8 @@ sequenceDiagram
 
 One agent process serves one thread for as long as turns keep coming. The host starts it for the first turn and sends `hello` before any other frame.
 
-<img className="block dark:hidden" src="/images/diagrams/prompt-turn-2-light.svg" alt="prompt-turn-2 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/prompt-turn-2-dark.svg" alt="prompt-turn-2 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/prompt-turn-2-light.svg" alt="Diagram: Before the first turn" />
+<img className="hidden dark:block" src="/images/diagrams/prompt-turn-2-dark.svg" alt="Diagram: Before the first turn" />
 
 <Accordion title="Mermaid source">
 
@@ -182,8 +182,8 @@ A steer can also answer `{ thread, delivery: "steer", status: "pending", receipt
 
 ### From send to prompt
 
-<img className="block dark:hidden" src="/images/diagrams/prompt-turn-3-light.svg" alt="prompt-turn-3 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/prompt-turn-3-dark.svg" alt="prompt-turn-3 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/prompt-turn-3-light.svg" alt="Diagram: From send to prompt" />
+<img className="hidden dark:block" src="/images/diagrams/prompt-turn-3-dark.svg" alt="Diagram: From send to prompt" />
 
 <Accordion title="Mermaid source">
 
@@ -234,8 +234,8 @@ The host treats any status other than `active` or `queued` as a rejection. Witho
 
 ### A queued prompt
 
-<img className="block dark:hidden" src="/images/diagrams/prompt-turn-4-light.svg" alt="prompt-turn-4 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/prompt-turn-4-dark.svg" alt="prompt-turn-4 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/prompt-turn-4-light.svg" alt="Diagram: A queued prompt" />
+<img className="hidden dark:block" src="/images/diagrams/prompt-turn-4-dark.svg" alt="Diagram: A queued prompt" />
 
 <Accordion title="Mermaid source">
 
@@ -357,8 +357,8 @@ A status the host doesn't know ends the turn as `error`, with the message `the a
 
 ### Aborting a turn
 
-<img className="block dark:hidden" src="/images/diagrams/prompt-turn-5-light.svg" alt="prompt-turn-5 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/prompt-turn-5-dark.svg" alt="prompt-turn-5 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/prompt-turn-5-light.svg" alt="Diagram: Aborting a turn" />
+<img className="hidden dark:block" src="/images/diagrams/prompt-turn-5-dark.svg" alt="Diagram: Aborting a turn" />
 
 <Accordion title="Mermaid source">
 

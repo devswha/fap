@@ -82,7 +82,7 @@ The host drives each agent over its wire, and calls reach a host on another mach
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/readme-dark.svg">
-  <img alt="readme diagram" src="docs/images/diagrams/readme-light.svg">
+  <img alt="Diagram: callers, a FAP host and agents, with a link to a host on another machine" src="docs/images/diagrams/readme-light.svg">
 </picture>
 
 <details>

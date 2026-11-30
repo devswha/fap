@@ -63,8 +63,8 @@ The agent answers `ready` with the same id once it can take a prompt.
 
 ### Agent handshake flow
 
-<img className="block dark:hidden" src="/images/diagrams/initialization-light.svg" alt="initialization diagram" />
-<img className="hidden dark:block" src="/images/diagrams/initialization-dark.svg" alt="initialization diagram" />
+<img className="block dark:hidden" src="/images/diagrams/initialization-light.svg" alt="Diagram: Agent handshake flow" />
+<img className="hidden dark:block" src="/images/diagrams/initialization-dark.svg" alt="Diagram: Agent handshake flow" />
 
 <Accordion title="Mermaid source">
 
@@ -179,8 +179,8 @@ No CLI command or MCP tool offers `hello`, but you can call it by name. `echo '{
 
 ### Link handshake flow
 
-<img className="block dark:hidden" src="/images/diagrams/initialization-2-light.svg" alt="initialization-2 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/initialization-2-dark.svg" alt="initialization-2 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/initialization-2-light.svg" alt="Diagram: Link handshake flow" />
+<img className="hidden dark:block" src="/images/diagrams/initialization-2-dark.svg" alt="Diagram: Link handshake flow" />
 
 <Accordion title="Mermaid source">
 
@@ -214,8 +214,8 @@ On the pipe route, two concurrent first calls send one `hello` between them.
 
 A call to an op that `hello` didn't list is refused before anything is sent. When a later `hello` reports a different host id, every call to that name is refused and the record is left as it was.
 
-<img className="block dark:hidden" src="/images/diagrams/initialization-3-light.svg" alt="initialization-3 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/initialization-3-dark.svg" alt="initialization-3 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/initialization-3-light.svg" alt="Diagram: a changed host id refuses the call" />
+<img className="hidden dark:block" src="/images/diagrams/initialization-3-dark.svg" alt="Diagram: a changed host id refuses the call" />
 
 <Accordion title="Mermaid source">
 

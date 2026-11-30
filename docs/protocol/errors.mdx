@@ -125,8 +125,8 @@ When a refusal may follow a prior effect, the SDK rewrites `next_action` for you
 
 ### Flow: a write whose answer is lost
 
-<img className="block dark:hidden" src="/images/diagrams/errors-light.svg" alt="errors diagram" />
-<img className="hidden dark:block" src="/images/diagrams/errors-dark.svg" alt="errors diagram" />
+<img className="block dark:hidden" src="/images/diagrams/errors-light.svg" alt="Diagram: Flow: a write whose answer is lost" />
+<img className="hidden dark:block" src="/images/diagrams/errors-dark.svg" alt="Diagram: Flow: a write whose answer is lost" />
 
 <Accordion title="Mermaid source">
 
@@ -149,8 +149,8 @@ sequenceDiagram
 
 ### Flow: a read whose answer is lost
 
-<img className="block dark:hidden" src="/images/diagrams/errors-2-light.svg" alt="errors-2 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/errors-2-dark.svg" alt="errors-2 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/errors-2-light.svg" alt="Diagram: Flow: a read whose answer is lost" />
+<img className="hidden dark:block" src="/images/diagrams/errors-2-dark.svg" alt="Diagram: Flow: a read whose answer is lost" />
 
 <Accordion title="Mermaid source">
 
@@ -214,8 +214,8 @@ The message text in the example is illustrative. A request answered with code 2 
 
 The `code` in an `end` must be one of the codes above. The caller doesn't accept an `end` with an unknown code or extra keys as a valid frame.
 
-<img className="block dark:hidden" src="/images/diagrams/errors-3-light.svg" alt="errors-3 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/errors-3-dark.svg" alt="errors-3 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/errors-3-light.svg" alt="Diagram: Subscription end with an error" />
+<img className="hidden dark:block" src="/images/diagrams/errors-3-dark.svg" alt="Diagram: Subscription end with an error" />
 
 <Accordion title="Mermaid source">
 
@@ -269,8 +269,8 @@ A failed `tool_end` (`failed: true`) counts in the turn's `failures`. It doesn't
 
 A spec file that won't load isn't an error answer either. It shows up under `rejected` in `harnesses()`, with a reason naming the field, such as `fap: must be 1` or `wire: one of fap, terminal`.
 
-<img className="block dark:hidden" src="/images/diagrams/errors-4-light.svg" alt="errors-4 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/errors-4-dark.svg" alt="errors-4 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/errors-4-light.svg" alt="Diagram: a turn the agent ends as error" />
+<img className="hidden dark:block" src="/images/diagrams/errors-4-dark.svg" alt="Diagram: a turn the agent ends as error" />
 
 <Accordion title="Mermaid source">
 
@@ -359,8 +359,8 @@ If the pipe ended after the create went out, the answer looks like this. The `ne
 }
 ```
 
-<img className="block dark:hidden" src="/images/diagrams/errors-5-light.svg" alt="errors-5 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/errors-5-dark.svg" alt="errors-5 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/errors-5-light.svg" alt="Diagram: recovering from a create whose answer was lost" />
+<img className="hidden dark:block" src="/images/diagrams/errors-5-dark.svg" alt="Diagram: recovering from a create whose answer was lost" />
 
 <Accordion title="Mermaid source">
 

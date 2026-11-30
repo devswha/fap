@@ -149,8 +149,8 @@ A `status` the host doesn't know ends the turn as `error`. If the frame has no `
 
 ## How a turn flows
 
-<img className="block dark:hidden" src="/images/diagrams/events-light.svg" alt="events diagram" />
-<img className="hidden dark:block" src="/images/diagrams/events-dark.svg" alt="events diagram" />
+<img className="block dark:hidden" src="/images/diagrams/events-light.svg" alt="Diagram: How a turn flows" />
+<img className="hidden dark:block" src="/images/diagrams/events-dark.svg" alt="Diagram: How a turn flows" />
 
 <Accordion title="Mermaid source">
 
@@ -175,8 +175,8 @@ sequenceDiagram
 
 An `abort` from the host ends the turn with `turn_ended` status `interrupted`.
 
-<img className="block dark:hidden" src="/images/diagrams/events-2-light.svg" alt="events-2 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/events-2-dark.svg" alt="events-2 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/events-2-light.svg" alt="Diagram: an abort ends the turn as interrupted" />
+<img className="hidden dark:block" src="/images/diagrams/events-2-dark.svg" alt="Diagram: an abort ends the turn as interrupted" />
 
 <Accordion title="Mermaid source">
 
@@ -360,8 +360,8 @@ The caller opens with 64 and tops the window up when 32 are left. A consumer tha
 
 Calling `return()` on an iterator sends `cancel` for that subscription only.
 
-<img className="block dark:hidden" src="/images/diagrams/events-3-light.svg" alt="events-3 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/events-3-dark.svg" alt="events-3 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/events-3-light.svg" alt="Diagram: a subscription over a pipe, from hello to end" />
+<img className="hidden dark:block" src="/images/diagrams/events-3-dark.svg" alt="Diagram: a subscription over a pipe, from hello to end" />
 
 <Accordion title="Mermaid source">
 
@@ -390,8 +390,8 @@ A subscription whose pipe dies is opened again from the `seq` after the last val
 
 The first redial goes at once. If the subscription is lost again with no new value in between, each next redial waits twice as long, starting at one second. The loss after five redials in a row ends it with `device_unavailable`.
 
-<img className="block dark:hidden" src="/images/diagrams/events-4-light.svg" alt="events-4 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/events-4-dark.svg" alt="events-4 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/events-4-light.svg" alt="Diagram: When the pipe drops" />
+<img className="hidden dark:block" src="/images/diagrams/events-4-dark.svg" alt="Diagram: When the pipe drops" />
 
 <Accordion title="Mermaid source">
 

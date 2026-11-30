@@ -110,8 +110,8 @@ This is the row of an agent attached with a spec file, which has one surface, `d
 
 A harness that can't list models answers `unsupported` with reason `models_unlisted`, and then takes any name. Every agent attached with a spec file is one of these. Its `capabilities.models` reads `free`, and the model name you pass reaches the agent unchecked as `FAP_MODEL`.
 
-<img className="block dark:hidden" src="/images/diagrams/thread-setup-light.svg" alt="thread-setup diagram" />
-<img className="hidden dark:block" src="/images/diagrams/thread-setup-dark.svg" alt="thread-setup diagram" />
+<img className="block dark:hidden" src="/images/diagrams/thread-setup-light.svg" alt="Diagram: discovering harnesses and models" />
+<img className="hidden dark:block" src="/images/diagrams/thread-setup-dark.svg" alt="Diagram: discovering harnesses and models" />
 
 <Accordion title="Mermaid source">
 
@@ -325,8 +325,8 @@ The launch environment tells the agent what the turn runs with: `FAP_VERSION`, `
 
 The turn's frames after the ack, ending with `turn_ended`, are covered in [Prompt turn](/protocol/prompt-turn) and [Events](/protocol/events).
 
-<img className="block dark:hidden" src="/images/diagrams/thread-setup-2-light.svg" alt="thread-setup-2 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/thread-setup-2-dark.svg" alt="thread-setup-2 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/thread-setup-2-light.svg" alt="Diagram: What happens on the agent wire" />
+<img className="hidden dark:block" src="/images/diagrams/thread-setup-2-dark.svg" alt="Diagram: What happens on the agent wire" />
 
 <Accordion title="Mermaid source">
 
@@ -361,8 +361,8 @@ A create repeated with the same `idempotency_key` and the same arguments answers
 
 A create to another machine that was sent and never answered comes back as `device_unavailable` with `details.reason: "delivery_unknown"` and `details.prior_effect: true`. The SDK won't send it again. Its `next_action` tells you to check `thread_list` on that device and recover the receipt for your key, and a missing thread there doesn't prove the create failed.
 
-<img className="block dark:hidden" src="/images/diagrams/thread-setup-3-light.svg" alt="thread-setup-3 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/thread-setup-3-dark.svg" alt="thread-setup-3 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/thread-setup-3-light.svg" alt="Diagram: Retrying a create" />
+<img className="hidden dark:block" src="/images/diagrams/thread-setup-3-dark.svg" alt="Diagram: Retrying a create" />
 
 <Accordion title="Mermaid source">
 
@@ -417,8 +417,8 @@ By default you see only your workspace's threads. A workspace is the folder the 
 | `kind` | `"ok"` | yes | The call succeeded. |
 | `thread` | object | yes | The renamed thread, as a thread view. The example cuts it short. |
 
-<img className="block dark:hidden" src="/images/diagrams/thread-setup-4-light.svg" alt="thread-setup-4 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/thread-setup-4-dark.svg" alt="thread-setup-4 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/thread-setup-4-light.svg" alt="Diagram: renaming a thread" />
+<img className="hidden dark:block" src="/images/diagrams/thread-setup-4-dark.svg" alt="Diagram: renaming a thread" />
 
 <Accordion title="Mermaid source">
 
@@ -476,8 +476,8 @@ A closed thread is archived, and its name and alias are free for a new thread. F
 
 On the agent wire, an agent process is stopped by closing its stdin. A running turn that's stopped gets `{ "type": "abort" }`, which the agent answers by ending the turn with `turn_ended` status `interrupted`.
 
-<img className="block dark:hidden" src="/images/diagrams/thread-setup-5-light.svg" alt="thread-setup-5 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/thread-setup-5-dark.svg" alt="thread-setup-5 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/thread-setup-5-light.svg" alt="Diagram: closing a thread" />
+<img className="hidden dark:block" src="/images/diagrams/thread-setup-5-dark.svg" alt="Diagram: closing a thread" />
 
 <Accordion title="Mermaid source">
 
@@ -612,8 +612,8 @@ const closed = await harness.thread_close({ thread: made.thread.thread })
 
 A complete agent for this flow fits on one page. [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts) is one, and the generic FAP driver passes the conformance kit against it.
 
-<img className="block dark:hidden" src="/images/diagrams/thread-setup-6-light.svg" alt="thread-setup-6 diagram" />
-<img className="hidden dark:block" src="/images/diagrams/thread-setup-6-dark.svg" alt="thread-setup-6 diagram" />
+<img className="block dark:hidden" src="/images/diagrams/thread-setup-6-light.svg" alt="Diagram: the worked example, from harnesses to close" />
+<img className="hidden dark:block" src="/images/diagrams/thread-setup-6-dark.svg" alt="Diagram: the worked example, from harnesses to close" />
 
 <Accordion title="Mermaid source">
 
