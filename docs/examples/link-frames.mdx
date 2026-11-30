@@ -13,7 +13,7 @@ The session below was captured from the reference host at commit `719e952`. It c
 
 ```text
 > {"jsonrpc":"2.0","id":1,"method":"hello","params":{"versions":[1]}}
-< {"jsonrpc":"2.0","id":1,"result":{"link":1,"ops":["thread_create","thread_send","thread_read","thread_close"],"access":"full","preset_ceiling":"full-access","host_id":"b76f8402-d94a-4d70-aa41-234e3bd2841b","skill_head":"719e952"}}
+< {"jsonrpc":"2.0","id":1,"result":{"link":1,"ops":["thread_create","thread_send","thread_read","thread_close"],"access":"full","preset_ceiling":"full-access","host_id":"3f1c2a9e-7b44-4d0e-9a51-2c8e6f0b1d77","skill_head":"719e952"}}
 > {"jsonrpc":"2.0","id":2,"method":"call","params":{"op":"thread_create","params":{"harness":"echo","prompt":"hi"},"env_given":false,"selector":"bare"}}
 < {"jsonrpc":"2.0","id":2,"result":{"kind":"ok","thread":{"thread":"01a2c0de-0000-7000-8000-000000000001","name":"echo-00000001","harness":"echo","status":"running"},"prompt":{"thread":"01a2c0de-0000-7000-8000-000000000001","turn_id":"t0001","delivery":"new_turn"}}}
 > {"jsonrpc":"2.0","id":3,"method":"subscribe","params":{"thread":"01a2c0de-0000-7000-8000-000000000001","replay":true,"until_idle":true,"selector":"exact"}}
