@@ -144,7 +144,7 @@ This is what a send to a thread on another machine answers with, and what `promp
 | `delivery` | `new_turn`, `steer`, `follow_up`, `uncertain` | yes | As in the local receipt. |
 | `remote_result_path` | string | yes | The turn's `result.json`, a file on that machine. |
 | `remote_events_path` | string | yes | The thread's `events.ndjson`, a file on that machine. |
-| `watch_command` | string | yes | A command for this machine. It follows the thread through the Link (the connection that carries every call to another machine, described below), so it needs no shell on the device. |
+| `watch_command` | string | yes | A command for this machine. It follows the thread through the link (the connection that carries every call to another machine, described below), so it needs no shell on the device. |
 
 The two paths name files on the device. A path monitor on your machine can never see them, so watch a device turn with `watch_command`.
 
@@ -349,7 +349,7 @@ A device subscription that drops is started again at the next pointer change or 
 
 ## Watching a thread on another machine
 
-A device `watch_command` runs on your machine. It follows the thread through the Link, so it's the same command whether the device is reached over ssh, a pipe or the per-call route. The Link is described in [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md).
+A device `watch_command` runs on your machine. It follows the thread through the link, so it's the same command whether the device is reached over ssh, a pipe or the per-call route. The link is described in [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md).
 
 On the pipe route a watch is a `subscribe` request, then `event` notifications from the host. The host sends only as many events as the caller has granted with `credit`. Every frame is one JSON-RPC 2.0 object per line, defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
 
@@ -571,21 +571,21 @@ Each `device_unavailable` reason and its fix is listed in the [Link reference](h
 
 This section matters when you attach an agent or link two machines. You can skip it if you only send and watch.
 
-FAP has two version numbers, one for the agent wire and one for the Link between machines.
+FAP has two version numbers, one for the agent wire and one for the link between machines.
 
 | Version field | Where | Value |
 |---|---|---|
 | `fap` in a spec file | `<id>.json` in a drivers folder | `1`. Any other value is rejected with `fap: must be 1`. |
 | `fap` in the `hello` frame | Host to agent | `1` |
 | `FAP_VERSION` | The agent's launch environment | `1` |
-| `versions` in the Link `hello` request | Caller to host | A non-empty list of positive integers, such as `[1]` |
-| `link` in the Link `hello` answer | Host to caller | `1` |
+| `versions` in the link `hello` request | Caller to host | A non-empty list of positive integers, such as `[1]` |
+| `link` in the link `hello` answer | Host to caller | `1` |
 
 The agent wire constant is `FAP_VERSION = 1` in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
 
 ### Version negotiation
 
-On the Link, the caller sends `hello { versions: [1] }` before any other frame. A host that answers with another link version is refused as `unsupported` with reason `link_version`, and no call is sent. Update the skill on both machines.
+On the link, the caller sends `hello { versions: [1] }` before any other frame. A host that answers with another link version is refused as `unsupported` with reason `link_version`, and no call is sent. Update the skill on both machines.
 
 A skill from before the pipe route has no `link serve`, and the caller falls back to the per-call route for that machine. A call to an op the host's `hello` didn't list is refused as `unsupported` before anything is sent.
 
@@ -598,7 +598,7 @@ The rules differ by side.
 | Agent stdout | A line that isn't JSON is ignored. A frame of an unknown `type` changes nothing in the turn. | The host reads only the fields it names. |
 | Link (pipe route) | A line that reads as no frame is no frame. The host closes the pipe without dispatching it. | A frame that carries a key none of the frames has is no frame. |
 
-The Link also closes the pipe on an id that doesn't increase, a frame before `hello`, or a second `hello`.
+The link also closes the pipe on an id that doesn't increase, a frame before `hello`, or a second `hello`.
 
 Receipt `watch_command` lines are for people and monitors. Match on the leading kind (`turn_ended`, `idle`), not on the rest of the line.
 

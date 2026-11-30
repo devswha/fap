@@ -32,7 +32,7 @@ Two words in this table need a gloss. A slice is one planned piece of work, and 
 
 FAP has three layers you can use today. Callers make thread calls. The host talks to each agent over the agent wire. A call to another machine crosses a link, the connection to that machine's host.
 
-Each layer has its own shapes, shown below. The agent wire is defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts), and the Link frames in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+Each layer has its own shapes, shown below. The agent wire is defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts), and the link frames in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
 
 ### Call results
 
@@ -320,7 +320,7 @@ The agent wire carries its version in three places. A spec's `fap` must be `1`, 
 
 On the agent wire, a stdout line that isn't JSON is ignored. A frame whose `type` the host doesn't know is ignored too, and unknown fields in a known frame are dropped when it's read.
 
-The Link carries its version in `hello`. The caller sends `versions: [1]`, and the host answers `link: 1`.
+The link carries its version in `hello`. The caller sends `versions: [1]`, and the host answers `link: 1`.
 
 When the host speaks another link version, the call gets `unsupported` with reason `link_version`, and nothing is sent. Clause L05 checks this.
 

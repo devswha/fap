@@ -113,7 +113,7 @@ A link is the connection a caller uses to reach a host. Before its first call to
 
 The SDK does this for you. You only see the handshake when it fails, as one of the errors [below](#errors).
 
-On the pipe route the Link speaks JSON-RPC 2.0, one object per line. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+On the pipe route the link speaks JSON-RPC 2.0, one object per line. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
 
 ### hello request (caller to host)
 
@@ -262,7 +262,7 @@ These fields carry a version.
 
 On the agent wire, the host ignores a stdout line that isn't JSON. The reducer in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts) ignores a frame whose `type` it doesn't know and reads only the fields it names.
 
-On the Link, the rules are strict. A line that reads as none of the frames, or carries a key none of them has, is no frame, and the host closes the pipe on it.
+On the link, the rules are strict. A line that reads as none of the frames, or carries a key none of them has, is no frame, and the host closes the pipe on it.
 
 Version negotiation is done in `hello`. The caller lists the versions it speaks, and a host that offers only a version the caller lacks is answered `unsupported` with reason `link_version` before any call goes out.
 
@@ -300,7 +300,7 @@ The host spawns `my-agent --fap` with `FAP_VERSION=1`, `FAP_THREAD` set to the n
 { "type": "turn_ended", "status": "success", "response": "pong" }
 ```
 
-To run the same thread on another machine, start from `harness.device("build-box")`. Before its first call, the caller opens a pipe to `cli.ts link serve` there and sends the Link `hello`:
+To run the same thread on another machine, start from `harness.device("build-box")`. Before its first call, the caller opens a pipe to `cli.ts link serve` there and sends the link `hello`:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "hello", "params": { "versions": [1] } }

@@ -29,7 +29,7 @@ type Link = {
 }
 ```
 
-A caller never holds a Link directly. `connect()` and `device(name)` pick one for each call.
+A caller never holds a link directly. `connect()` and `device(name)` pick one for each call.
 
 `subscribe` yields a cursor `{ kind: "cursor", seq }` first, then the thread's events. Events start after that `seq`, so a caller that loses the stream can resume with `from_seq: seq + 1`.
 

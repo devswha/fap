@@ -502,7 +502,7 @@ These are the codes a `thread_send` can return.
 | `expected_turn_mismatch` | `expected_turn_id` isn't the running turn. | The turn you named isn't the one running. | Read the thread, then send again. |
 | `driver_changed` | The spec or driver file changed or vanished since the thread was created. | The thread is pinned to its driver. | Restore the file or create a new thread. |
 | `harness_unavailable` | The harness binary isn't on that machine. | The agent can't be started. | Install the agent, or check `harnesses()`. |
-| `device_unavailable` | Another machine didn't answer. | The Link failed; `details.link` says how far the call got. | Read the thread before sending again. With `details.reason: "delivery_unknown"` the send may have run. |
+| `device_unavailable` | Another machine didn't answer. | The link failed; `details.link` says how far the call got. | Read the thread before sending again. With `details.reason: "delivery_unknown"` the send may have run. |
 
 A refusal on the agent side doesn't fail the send. The turn ends `error` with the reason in `turn.error`, for example after `the harness exited with code 1 before it was ready:`.
 
@@ -527,7 +527,7 @@ The host is lenient about what it reads from the agent.
 
 The caller side is strict instead. `thread_send` refuses unknown parameters with `invalid_arguments`.
 
-Calls to another machine ride the Link, which has its own version. Its `hello` carries `versions: [1]`, and a far end that speaks another link version is refused `unsupported` with reason `link_version`. [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md) covers it.
+Calls to another machine ride the link, which has its own version. Its `hello` carries `versions: [1]`, and a far end that speaks another link version is refused `unsupported` with reason `link_version`. [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md) covers it.
 
 ## Worked example
 

@@ -211,9 +211,9 @@ A spec file must carry `"fap": 1`. Any other value is rejected with `fap: must b
 | Unknown fields on a tool frame | Not read. The reducer reads only `id`, `name`, `input`, `output` and `failed`. |
 | A field of the wrong type | `id` becomes `""`, `name` becomes `"tool"`, a non-string `output` is dropped, and a `failed` other than `true` is not a failure. |
 | Version negotiation on the agent wire | None. The host sends `hello` with `fap: 1`. |
-| Version negotiation on the Link (the JSON-RPC pipe a call to another machine rides) | The caller sends `hello` with `versions: [1]`. A host that speaks another link version is refused as `unsupported` with reason `link_version`, and nothing is sent. |
+| Version negotiation on the link (the JSON-RPC pipe a call to another machine rides) | The caller sends `hello` with `versions: [1]`. A host that speaks another link version is refused as `unsupported` with reason `link_version`, and nothing is sent. |
 
-The Link's frames are in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+The link's frames are in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
 
 ## Worked example
 
