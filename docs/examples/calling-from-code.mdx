@@ -3,7 +3,11 @@ title: "Calling from code"
 description: "Run, wait, steer and close a thread"
 ---
 
-This example creates a thread, waits for its first turn, sends a follow-up, steers it, follows its events and closes it. Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }` and doesn't throw. The calls are described in [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md).
+This example drives one agent thread from a Bun script. It creates the thread, waits for its first turn, sends a follow-up, steers it, follows its events and closes it.
+
+It uses the `claude` harness, so it needs Claude Code installed and signed in on this machine, plus the reference host from [Try it](/get-started/introduction#try-it). Any id that `harnesses()` lists works in its place.
+
+Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }` and doesn't throw for a refusal. The script checks `kind` after the create and, to stay short, trusts the calls after it.
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
@@ -22,19 +26,37 @@ if (made.kind === "error") throw new Error(`${made.error.code}: ${made.error.mes
 const read = await fap.thread_read({ thread: "refactor-dates", wait_ms: 600_000 })
 console.log(read.turn.status, read.turn.response)
 
-// Start the next turn, then steer it while it runs. Steer needs a harness that supports it; otherwise the call answers unsupported.
-await fap.thread_send({ thread: "refactor-dates", message: "Now update the imports." })
-await fap.thread_send({ thread: "refactor-dates", message: "Skip the generated files.", delivery: "steer" })
+// Start the next turn.
+const sent = await fap.thread_send({ thread: "refactor-dates", message: "Now update the imports." })
 
-// events() yields the thread's stored events and, with until_idle, ends once no runner holds the thread.
-for await (const ev of fap.events({ thread: "refactor-dates", until_idle: true })) {
+// Steer it. Steer needs a harness that supports it; otherwise the call answers unsupported.
+const steer = await fap.thread_send({ thread: "refactor-dates", message: "Skip the generated files.", delivery: "steer" })
+console.log(steer.delivery) // "steer" when it went into the running turn, "follow_up" when it was queued
+
+// events() yields the turn's events and, with until_idle, ends once no runner holds the thread.
+for await (const ev of fap.events({ thread: "refactor-dates", from_turn: sent.turn_id, until_idle: true })) {
   if (ev.kind === "tool" && ev.failed) console.warn("tool failed", ev.name)
 }
 
 await fap.thread_close({ thread: "refactor-dates" })
 ```
 
-From a shell, `cli.ts call` takes a call's parameters as JSON on stdin and prints the JSON answer. This one only creates a thread:
+What each step does:
+
+| Step | Call | Notes |
+|---|---|---|
+| Create | `thread_create` | The `name` lets later calls say `"refactor-dates"` in place of the thread's id. The `idempotency_key` makes a retried create answer the first thread. |
+| Wait and read | `thread_read` with `wait_ms` | The simplest way to wait. A caller with other work runs the receipt's `watch_command` in the background, as [Receipts and watching](/protocol/receipts) shows. |
+| Follow up | `thread_send` | Starts the next turn and answers a receipt with its `turn_id`. |
+| Steer | `thread_send` with `delivery: "steer"` | Adds guidance to the running turn. If no turn is running at that instant, because the new turn hasn't started yet or has already ended, the message is queued as a turn of its own and the receipt's `delivery` reads `follow_up`. |
+| Follow | `events` | `from_turn` starts the stream at that turn even when it has already ended. Without a start, a stream shows only turns still open. |
+| Close | `thread_close` | Stops the agent process and keeps the transcript. |
+
+The calls are described in [Thread setup](/protocol/thread-setup), [Prompt turn](/protocol/prompt-turn) and [Steering and interrupts](/protocol/steering).
+
+## From a shell
+
+`cli.ts call` takes a call's parameters as JSON on stdin and prints the JSON answer. This one only creates a thread:
 
 ```sh
 echo '{"harness":"claude","prompt":"Summarize README.md"}' |
