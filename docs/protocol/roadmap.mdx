@@ -187,9 +187,9 @@ The pipe route speaks JSON-RPC 2.0, one object per line. The caller sends four r
 | `params.versions` | list of positive integers | yes, on `hello` | The link versions the caller speaks |
 | `params.op` | string | yes, on `call` | The call's name, such as `thread_read` |
 | `params.params` | object | yes, on `call` | The call's own parameters |
-| `params.env_given` | boolean | no | Travels only with calls the registry marks |
+| `params.env_given` | boolean | on five ops | Whether the client was made with `connect({ env })`. `thread_create`, `thread_send`, `thread_interrupt`, `harnesses` and `models` must carry it |
 | `params.env` | object of strings | no | What a client made with `connect({ env })` hands over |
-| `params.selector` | string | no | `exact` or `bare`: whether a thread is named by its whole id |
+| `params.selector` | string | on thread ops | `exact` or `bare`: whether a thread is named by its whole id. `thread_create` and every op that names a thread must carry it |
 | `params.thread` | string | yes, on `subscribe` | The thread to follow |
 | `params.from_seq` | integer, zero or more | no | Start at this `seq` |
 | `params.from_turn` | string | no | Start at this turn |
