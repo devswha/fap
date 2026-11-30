@@ -9,7 +9,7 @@ It covers two levels. The caller level is the SDK calls (`thread_send`, `thread_
 
 The agent level is the frames on the agent wire (`steer`, `ack`, `abort`, `turn_ended`). The host writes `steer` and `abort` to the agent's stdin and reads the agent's answers from its stdout. If you only call agents, the caller level is all you need.
 
-The wire is defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts). The host reads the agent's frames in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts). The full protocol description is in [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md), and every call's parameters are listed in [references/sdk.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/sdk.md).
+The wire is defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-spec.ts). The host reads the agent's frames in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-frames.ts). The full protocol description is in [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/fap.md), and every call's parameters are listed in [references/sdk.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/sdk.md).
 
 ## Steer
 
@@ -46,7 +46,7 @@ An agent that can't take it answers `not_applied`, and the caller can send it as
 | `id` | string | yes | The `id` of the `steer` this answers. The host matches acks by this id. |
 | `status` | string | yes | `"applied"` when the steer went into the running turn, `"not_applied"` otherwise. |
 
-The host treats any status other than `"applied"` as `not_applied`. That rule is in `steerAck` in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts).
+The host treats any status other than `"applied"` as `not_applied`. That rule is in `steerAck` in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-frames.ts).
 
 ### Declaring steer support in the spec
 
@@ -242,7 +242,7 @@ The host accepts `success`, `error`, `canceled` and `interrupted`. Any other sta
 | `status` | string | no | That turn's status afterwards, `interrupted`. |
 | `reason` | string | no | `"session_only"`, from the omo CLI case below. |
 
-The call only stops a running turn. A queued or finished `turn_id` leaves all turns alone, so omit the id only when you mean to stop whichever turn is running. The call doesn't check that the thread has such a turn: an id it never had, or a string that is no turn id, also answers `interrupted: false`.
+The call only stops a running turn. A queued or finished `turn_id` leaves all turns alone, so omit the id only when you mean to stop whichever turn is running. An id the thread never had, or a string that is no turn id, answers `not_found` with reason `no_turn`, as `thread_retract` does.
 
 The call returns once the turn has stopped, which can take up to the kill delay below.
 
@@ -377,7 +377,7 @@ sequenceDiagram
 
 ## Errors
 
-Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`. Act on `next_action`, which names the call that fixes the problem. The codes are listed in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts).
+Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`. Act on `next_action`, which names the call that fixes the problem. The codes are listed in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/core/result.ts).
 
 | Code | When | Why | What to do |
 |---|---|---|---|
@@ -411,11 +411,11 @@ Unknown frames are ignored. A line on stdout that isn't JSON is ignored, and an 
 
 Unknown fields are ignored too. The host reads only the fields it knows from each frame, so an extra field on a `steer` ack or a `turn_ended` changes nothing.
 
-The pipe route between machines has its own version. Its `hello` sends `{ versions: [1] }`, and when the host answers another link version the caller refuses the call with `unsupported` and reason `link_version`. That route is stricter. A line carrying a key no frame has isn't a frame, and the host closes the pipe on it. See [references/link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md) for the details.
+The pipe route between machines has its own version. Its `hello` sends `{ versions: [1] }`, and when the host answers another link version the caller refuses the call with `unsupported` and reason `link_version`. That route is stricter. A line carrying a key no frame has isn't a frame, and the host closes the pipe on it. See [references/link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/link.md) for the details.
 
 ## Worked example
 
-This example follows a steer and an abort through the host code in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts).
+This example follows a steer and an abort through the host code in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-frames.ts).
 
 The caller starts a thread on an agent whose spec claims steer.
 
@@ -484,4 +484,4 @@ const FINAL: readonly FinalStatus[] = ["success", "error", "canceled", "interrup
 // status: "interrupted", response: "Renamed the helper.", harness_status: "interrupted"
 ```
 
-A complete agent that answers these frames is [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts). The conformance kit in [conformance.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/conformance.ts) checks steer and interrupt against a stand-in, and reports steer as `not_claimed` for a spec without `"steer": true`.
+A complete agent that answers these frames is [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/tests/support/fake-fap.ts). The conformance kit in [conformance.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/conformance.ts) checks steer and interrupt against a stand-in, and reports steer as `not_claimed` for a spec without `"steer": true`.

@@ -19,7 +19,7 @@ The [Agent Client Protocol](https://agentclientprotocol.com) connects a code edi
 
 ### How much of ACP FAP covers
 
-A generated table, [coverage-acp.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/coverage-acp.md), lists every method, notification, content block and capability field of the ACP schema, stable and unstable.
+A generated table, [coverage-acp.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/coverage-acp.md), lists every method, notification, content block and capability field of the ACP schema, stable and unstable.
 
 Each row names the FAP call, event or host behaviour that covers it, or the planned piece of work that will add it. The table calls such a piece a slice and names it `A3`, `A4` or `A8`. Running `bun coverage/acp.ts --check` in `scripts/` fails on any row without a valid verdict.
 
@@ -31,4 +31,4 @@ At commit `719e952` the table's first line counts 198 stable rows. A call covers
 
 MCP gives an agent tools. FAP runs the agent.
 
-The two meet in one place. The FAP calls are also served as an MCP server (`cli.ts mcp`), so an MCP client can start and drive agent threads as tools. That server is built from the same registry of calls as the SDK and the command line, as [sdk.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/sdk.md) describes.
+The two meet in one place. The FAP calls are also served as an MCP server (`cli.ts mcp`), so an MCP client can start and drive agent threads as tools. That server is built from the same registry of calls as the SDK and the command line, as [sdk.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/sdk.md) describes.

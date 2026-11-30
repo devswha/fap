@@ -25,15 +25,15 @@ An agent attaches to the host in one of three ways.
 
 Where a row names several ways, each one is a surface. A thread takes the first usable surface when it's created and keeps it for life. `harnesses()` lists every row's surfaces in the order a create tries them.
 
-The drivers are in [scripts/src/drivers/](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/drivers), and [harnesses.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/harnesses.md) describes each one.
+The drivers are in [scripts/src/drivers/](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/drivers), and [harnesses.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/harnesses.md) describes each one.
 
 ## Any other agent
 
 | What you have | How it attaches | Source |
 |---|---|---|
-| An agent that speaks FAP | A spec file with `wire: "fap"`. The agent reads and writes FAP frames, one JSON object per line, on its own stdin and stdout | [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts) |
-| An agent with only a terminal UI | A spec file with `wire: "terminal"`. The bundled bridge runs it in a terminal and speaks FAP for it, text only | [hc-terminal.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/bridges/hc-terminal.ts) |
-| A vendor CLI or SDK that needs custom handling | A `<id>.ts` driver file | [attach-a-harness.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/attach-a-harness.md) |
+| An agent that speaks FAP | A spec file with `wire: "fap"`. The agent reads and writes FAP frames, one JSON object per line, on its own stdin and stdout | [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-spec.ts) |
+| An agent with only a terminal UI | A spec file with `wire: "terminal"`. The bundled bridge runs it in a terminal and speaks FAP for it, text only | [hc-terminal.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/bridges/hc-terminal.ts) |
+| A vendor CLI or SDK that needs custom handling | A `<id>.ts` driver file | [attach-a-harness.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/attach-a-harness.md) |
 
 Put the file in `~/.config/omo-harness/drivers/`, or in a folder named by `OMO_HARNESS_DRIVERS`. A file that fails to load shows up under `rejected` in `harnesses()`, with a reason that names the field at fault.
 

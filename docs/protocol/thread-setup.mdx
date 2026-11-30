@@ -129,7 +129,7 @@ sequenceDiagram
 
 ### Where harnesses come from
 
-The built-in harnesses ship with the host, and their rows have `origin: "builtin"`. Any other agent is attached with a spec file `<id>.json` in `~/.config/omo-harness/drivers/`, or in a folder named by `OMO_HARNESS_DRIVERS`, and its row has `origin: "external"`. The spec type and its checks live in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
+The built-in harnesses ship with the host, and their rows have `origin: "builtin"`. Any other agent is attached with a spec file `<id>.json` in `~/.config/omo-harness/drivers/`, or in a folder named by `OMO_HARNESS_DRIVERS`, and its row has `origin: "external"`. The spec type and its checks live in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-spec.ts).
 
 ```json
 { "fap": 1, "id": "my-agent", "label": "My agent", "wire": "fap",
@@ -200,7 +200,7 @@ The schema has no required field, but a create without `harness` answers `invali
 | `cwd` | string | no | A folder on that machine. Relative paths resolve against the workspace, which is also the default. |
 | `model` | string | no | A model id, as `models` lists them. Defaults to the driver's default. |
 | `reasoning` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | no | One the harness lists. Defaults to the harness's. |
-| `permission_preset` | `full-access`, `auto`, `accept-edits`, `read-only` | no | One the harness lists. Defaults to `full-access`. A host is meant to fall back to the harness's first listed preset when it doesn't list `full-access` ([What a host must offer](/protocol/schema#what-a-host-must-offer)). The reference host doesn't yet: there a create without `permission_preset` answers `unsupported` with reason `preset_unsupported`, so name a listed preset. |
+| `permission_preset` | `full-access`, `auto`, `accept-edits`, `read-only` | no | One the harness lists. Defaults to `full-access` when the harness lists it, else to the first preset it lists ([What a host must offer](/protocol/schema#what-a-host-must-offer)). |
 | `idempotency_key` | string | no | A repeat with this key answers the first create. |
 | `fork_from` | string | no | A thread of the same harness whose conversation the new one continues a copy of. |
 | `surface` | string | no | A surface id. Defaults to the first usable one, and it never changes afterwards. |
@@ -388,7 +388,7 @@ The diagram shows the calls you make. On the wire the repeat isn't a second crea
 
 A thread without a `name` is called `<harness>-<last 8 of id>`, and you can rename it with `thread_rename`. A thread created on another machine is named by the caller before it exists, so its default is `<harness>-<last 8 of the idempotency key>`, the key the caller generates when you pass none.
 
-Names and aliases are looked up in one space, and a `thread` value is tried as an alias first, then as a name. The host checks a new name only against other names and a new alias only against other aliases. So keep the two sets apart yourself: a name that another live thread holds as its alias is accepted, and from then on that word addresses the alias holder.
+Names and aliases share one space, and a `thread` value is tried as an alias first, then as a name. So a word another live thread holds either way is refused for a new name or alias: `alias_taken` when that thread holds it as its alias, `name_conflict` when it holds it as its name.
 
 On this machine a `thread` value can be the id, the alias, the name, or 8 or more leading characters of the id. Thread ids start with their creation time, so threads created within about a minute of each other share their first 8 characters, and such a prefix answers `ambiguous_target`. A name is the safer short handle.
 
@@ -462,7 +462,7 @@ Closing removes the handover folder and context text and keeps the transcript. A
 | `all_scope` | boolean | no | Reach every workspace's threads. |
 | `force` | boolean | no | Stop the running turn and drop queued ones. |
 | `graceful` | boolean | no | Wait for the running turn to end first. |
-| `wait_ms` | number | no | How long `graceful` waits. Defaults to 30000. Keep it at 600000 or less, the limit `thread_read` enforces. This call doesn't check the value yet. |
+| `wait_ms` | integer | no | How long `graceful` waits. Defaults to 30000. From 1 to 600000, as for `thread_read`; another value answers `invalid_arguments`. |
 
 ### thread_close response
 
@@ -536,7 +536,7 @@ Every refusal has the same shape.
 | `error.next_action` | string | no | The call that fixes the problem. Act on it. |
 | `error.details` | object | no | Extra facts, such as `reason`, `supported` or `link`. |
 
-The codes are defined in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts).
+The codes are defined in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/core/result.ts).
 
 | Code | When | Why | What to do |
 |---|---|---|---|
@@ -571,11 +571,11 @@ FAP carries its version in several places.
 
 A spec file whose `fap` isn't `1` doesn't load. It appears under `rejected` with the reason `FAP spec: fap: must be 1`.
 
-On the agent wire, stdout carries frames only. A line on stdout that isn't JSON is ignored, and the host's reducer in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts) passes over a frame whose `type` it doesn't know. A `turn_ended` with a status it doesn't know counts as `error`.
+On the agent wire, stdout carries frames only. A line on stdout that isn't JSON is ignored, and the host's reducer in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-frames.ts) passes over a frame whose `type` it doesn't know. A `turn_ended` with a status it doesn't know counts as `error`.
 
 The call surface is strict about fields. `thread_create`, `thread_rename` and `thread_close` refuse an unknown parameter with `invalid_arguments`.
 
-Between machines, the pipe route is strict too. A line that reads as no frame, or carries a key no frame has, is no frame, and the host closes the pipe without dispatching it. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+Between machines, the pipe route is strict too. A line that reads as no frame, or carries a key no frame has, is no frame, and the host closes the pipe without dispatching it. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/link/frames.ts).
 
 Versions are settled by the link's `hello`. The caller sends the versions it speaks and the host answers the one it speaks. When that isn't one of the caller's, the caller refuses the call with `unsupported` and reason `link_version`, before any call is sent. Update omo-harness on both machines.
 
@@ -585,7 +585,7 @@ A call to an op the host's `hello` didn't list is refused before it's sent. It a
 
 ## Worked example
 
-This is the check the reference implementation suggests for a new agent: create a thread, read the answer, send a second message, then close. It's described in [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md), and the client comes from [sdk.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/sdk.ts).
+This is the check the reference implementation suggests for a new agent: create a thread, read the answer, send a second message, then close. It's described in [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/fap.md), and the client comes from [sdk.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/sdk.ts).
 
 First, drop a spec in `~/.config/omo-harness/drivers/my-agent.json`.
 
@@ -619,7 +619,7 @@ const closed = await fap.thread_close({ thread: made.thread.thread })
 // closed.closed is true, and no agent process is left behind
 ```
 
-A complete agent for this flow fits on one page. [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts) is one, and the generic FAP driver passes the conformance kit against it.
+A complete agent for this flow fits on one page. [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/tests/support/fake-fap.ts) is one, and the generic FAP driver passes the conformance kit against it.
 
 <img className="block dark:hidden" src="/images/diagrams/thread-setup-6-light.svg" alt="Diagram: the worked example, from harnesses to close" />
 <img className="hidden dark:block" src="/images/diagrams/thread-setup-6-dark.svg" alt="Diagram: the worked example, from harnesses to close" />

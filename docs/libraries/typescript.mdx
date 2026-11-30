@@ -98,7 +98,7 @@ A client reads these from its environment, which is `process.env` or the `env` y
 | `OMO_HARNESS_LINK_STRICT` | `1` passes every parameter and result of a local call through JSON, so a local test sees what a remote caller would. |
 | `OMO_HARNESS_KILL_AFTER_MS` | How long an interrupted turn may take before its process group is killed. Default 10000. |
 
-`OMO_HARNESS_LINK_STRICT` has one gap. It doesn't reach this machine's part of `fleet_events` and `watch_all`, because those two streams read this machine's threads directly. Every other local call goes through the local link, the in-process route, which is where the JSON pass happens. The routes are described in [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md).
+`OMO_HARNESS_LINK_STRICT` has one gap. It doesn't reach this machine's part of `fleet_events` and `watch_all`, because those two streams read this machine's threads directly. Every other local call goes through the local link, the in-process route, which is where the JSON pass happens. The routes are described in [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/link.md).
 
 ## Other exports
 
@@ -111,7 +111,7 @@ A client reads these from its environment, which is `process.env` or the `env` y
 | `release_watches()` | Lets a process that stops on a signal end its streams' watch counts at once. |
 | Types | `ConnectOptions`, `ThreadView`, `TurnView`, `Receipt`, `ThreadEvent`, `ErrorCode`, `PipeProvider`, `Pipe` and the rest of the call and answer types. |
 
-[sdk.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/sdk.md) is the full reference.
+[sdk.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/sdk.md) is the full reference.
 
 ## Without TypeScript
 
@@ -121,6 +121,6 @@ The same calls are available from a shell. `cli.ts call` takes a call's paramete
 echo '{"harness":"claude","prompt":"hi"}' | bun ~/.agents/skills/omo-harness/scripts/cli.ts call thread_create
 ```
 
-`bun cli.ts mcp` serves them as MCP tools. The SDK lives in [`scripts/sdk.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/sdk.ts) and the CLI in [`scripts/cli.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/cli.ts).
+`bun cli.ts mcp` serves them as MCP tools. The SDK lives in [`scripts/sdk.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/sdk.ts) and the CLI in [`scripts/cli.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/cli.ts).
 
 <Note>Planned. SDKs in other languages.</Note>

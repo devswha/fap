@@ -7,7 +7,7 @@ A turn starts with a prompt and ends with one `turn_ended`. Nothing about the tu
 
 This page covers both ends of a turn. A caller sends a message with `thread_send`, and the host hands it to the agent over the agent wire as a `prompt` frame. The agent reports its work in event frames and ends the turn, and the caller reads the result with `thread_read`.
 
-The agent wire is described in full in [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md), and its frames are listed in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
+The agent wire is described in full in [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/fap.md), and its frames are listed in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-spec.ts).
 
 <img className="block dark:hidden" src="/images/diagrams/prompt-turn-light.svg" alt="Diagram: a prompt, its ack, the turn's events and turn_ended" />
 <img className="hidden dark:block" src="/images/diagrams/prompt-turn-dark.svg" alt="Diagram: a prompt, its ack, the turn's events and turn_ended" />
@@ -93,7 +93,7 @@ A caller starts a turn with `thread_send`.
 await fap.thread_send({ thread: "fix-date", message: "Also add a regression test", delivery: "auto" })
 ```
 
-`delivery` is `auto`, `follow_up` (queue after the current turn) or `steer` (inject into the running turn, see [Steering](/protocol/steering)). `auto`, the default, starts a new turn on an idle thread and queues a follow-up behind a running turn. It never steers. If `expected_turn_id` isn't the running turn, the send is refused with `expected_turn_mismatch`.
+`delivery` is `auto`, `follow_up` (queue after the current turn) or `steer` (inject into the running turn, see [Steering](/protocol/steering)). `auto`, the default, starts a new turn on an idle thread. On a thread whose turn is running it steers that turn where the harness lists `steer: true`, and otherwise queues a follow-up behind it, as `follow_up` does. If `expected_turn_id` isn't the running turn, the send is refused with `expected_turn_mismatch`.
 
 ### The request
 
@@ -178,7 +178,7 @@ A send to a thread on another machine answers a device receipt instead. Its two 
 | `watch_command` | string | yes | A command for the caller's machine. It follows the thread through the link, the connection that carries calls to another machine. |
 | `address` | string | yes | As in the local receipt: `<device>/<whole-thread-id>`, with the device name you called. |
 
-One receipt differs today. The `prompt` receipt of a create on another machine carries that machine's own name in `address`, not the device name you used. Address the new thread as `<device>/<id>` from `made.device` and `made.thread.thread` instead.
+The `prompt` receipt of a create on another machine is addressed the same way, with the device name you called.
 
 A steer can also answer `{ thread, delivery: "steer", status: "pending", receipt_path }` or `status: "failed"` with a `reason`. [Steering](/protocol/steering) covers those.
 
@@ -206,7 +206,7 @@ sequenceDiagram
 
 </Accordion>
 
-Never poll for the end of a turn. Run `watch_command` in the background and read the thread when it exits. [Receipts and watching](/protocol/receipts) shows how, and [monitors.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/monitors.md) is the reference.
+Never poll for the end of a turn. Run `watch_command` in the background and read the thread when it exits. [Receipts and watching](/protocol/receipts) shows how, and [monitors.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/monitors.md) is the reference.
 
 ## The prompt frame
 
@@ -259,7 +259,7 @@ sequenceDiagram
 
 The reference host sends a prompt only after the turn before it has ended, so it never has two prompts open on one agent. An agent answers `queued` when it can't start at once, for example while it finishes background work. The host still waits for that turn's own `turn_ended`.
 
-Frames carry no turn id, so the host reads every frame as part of the newest prompt's turn. Whatever the agent writes after acking `p2`, a leftover line from `t0001` included, is recorded under `t0002`, and the first `turn_ended` after the ack ends `t0002`.
+A frame written before the agent acks `p2` is dropped, so a leftover `turn_ended` of `t0001` can't end `t0002`. After the ack, an untagged frame belongs to `t0002`. A frame that carries `turn_id: "t0001"` is dropped wherever it arrives, which is how an agent keeps a late line of `t0001` out of `t0002`.
 
 ## Events while a turn runs
 
@@ -400,7 +400,7 @@ sequenceDiagram
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `thread` | string | yes | Id, name, alias, or `<device>/<whole id>`. |
-| `wait_ms` | number | no | Wait up to this long for the thread's turns to end, then read. From 1 to 600000. |
+| `wait_ms` | integer | no | Wait up to this long for the thread's turns to end, then read. From 1 to 600000. |
 | `max_bytes` | number | no | How much transcript to return. Default 131072, at most 1048576. |
 | `cursor` | string | no | An earlier read's `next_cursor`, to page toward older items. |
 | `all_scope` | boolean | no | Reach every workspace's threads. |
@@ -446,7 +446,7 @@ The `thread` object is cut short here. [Thread setup](/protocol/thread-setup#thr
 | `turn.summary` | string | no | The `summary` the message was sent with. |
 | `turn.response` | string | no | The turn's answer, once it has ended. |
 | `turn.error` | string | no | What went wrong. |
-| `turn.structured_output`, `turn.structured_error` | any JSON, string | no | The JSON value read from the answer of a thread with a `json_schema`, or why no JSON value could be read. |
+| `turn.structured_output`, `turn.structured_error` | any JSON, string | no | The JSON value read from the answer of a thread with a `json_schema`, which satisfies the schema, or why no such value could be read. |
 | `turn.usage` | object | no | `{ input_tokens, output_tokens, thinking_tokens, cache_read_tokens, cache_write_tokens?, total_tokens }`. |
 | `turn.cost_usd` | number | no | The turn's cost, when the agent reports one. |
 | `turn.duration_seconds` | number | no | How long the turn ran. |
@@ -470,7 +470,7 @@ When a caller passes `json_schema`, an agent with native structured output gets 
 
 The host then reads the result from the answer. It takes the last fenced `json` block, or the whole answer when there's no fenced block, and parses it as JSON. JSON that only sits inside prose isn't found, and an earlier block never stands in for a last one that doesn't parse.
 
-This prompted form is parsed, not validated. The host doesn't check the value against the schema, so `structured_output` can hold a value the schema forbids, and `structured_error` only says that no JSON value could be read. Validate the value yourself before you rely on it.
+The host then checks the value against the schema. A value that breaks it is no output: the turn has `structured_error` naming the first place it breaks the schema, such as `the answer's JSON value does not satisfy json_schema at $.ok: expected boolean, got string`, and no `structured_output`. The check covers the JSON Schema assertions (types, `enum`, `const`, numeric and string bounds, `pattern`, items, `required`, `additionalProperties`, the composition keywords and local `$ref`s). A `$ref` it can't resolve fails the value rather than passing it unchecked.
 
 An agent attached with a spec file always gets the prompted form, which its capabilities list as `structured_output: "prompted"`. The turn's `structured_output` or `structured_error` shows up in `thread_read`.
 
@@ -538,11 +538,11 @@ The host is lenient about what it reads from the agent.
 
 The caller side is strict instead. `thread_send` refuses unknown parameters with `invalid_arguments`.
 
-Calls to another machine ride the link, which has its own version. Its `hello` carries `versions: [1]`, and a far end that speaks another link version is refused `unsupported` with reason `link_version`. [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md) covers it.
+Calls to another machine ride the link, which has its own version. Its `hello` carries `versions: [1]`, and a far end that speaks another link version is refused `unsupported` with reason `link_version`. [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/link.md) covers it.
 
 ## Worked example
 
-The host folds an agent's frames into one turn with `reduce` and reads the ending with `outcomeOf`, both in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts). This is one turn, line by line, as it crosses the wire.
+The host folds an agent's frames into one turn with `reduce` and reads the ending with `outcomeOf`, both in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-frames.ts). This is one turn, line by line, as it crosses the wire.
 
 ```text
 host  → {"type":"prompt","id":"p2","turn_id":"t0002","message":"Also add a regression test"}
@@ -573,4 +573,4 @@ The `usage` frame becomes `{ input_tokens: 1200, output_tokens: 310, cache_read_
 
 Had the agent sent `{"type":"turn_ended","status":"finished"}`, the outcome would be `status: "error"` with `error: "the agent ended the turn with status \"finished\""`.
 
-A complete agent that speaks this wire fits on one page, and [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts) is one. The generic FAP driver passes the conformance kit against it.
+A complete agent that speaks this wire fits on one page, and [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/tests/support/fake-fap.ts) is one. The generic FAP driver passes the conformance kit against it.
