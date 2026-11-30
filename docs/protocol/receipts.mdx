@@ -7,6 +7,8 @@ In FAP, a thread is a conversation with an agent, and each message you send star
 
 A turn can run for seconds or for an hour. A runner, a background process the host starts per thread, takes queued turns in order and exits when the queue is empty. You arm a monitor with the receipt's `watch_command` and keep working. The monitor wakes you when the turn ends.
 
+A monitor is anything that runs a command in the background and tells you about its output. Inside an omo session it's the `tool.monitor` tool, which the examples on this page use. In a plain script it's a child process whose stdout you read.
+
 This page covers the receipt shapes, the `watch` line format, the JSON event stream, how a watch follows a thread on another machine, and how `idempotency_key` makes a retry safe. The full call list is in the [calls reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/sdk.md), and the monitor guide is in [monitors.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/monitors.md).
 
 ## The short version
@@ -17,9 +19,21 @@ This page covers the receipt shapes, the `watch` line format, the JSON event str
 | `result_path` | the turn's `result.json`, written once |
 | `remote_result_path` | the same, for a thread on another machine |
 
+Inside an omo session, hand the command to `tool.monitor` and go on working:
+
 ```js
 const sent = await fap.thread_send({ thread: "fix-date", message: "Run the tests" })
-tool.monitor({ command: sent.watch_command, filter: "turn_ended|idle" })
+await tool.monitor({ description: "fix-date turn", command: sent.watch_command, filter: "turn_ended|idle" })
+```
+
+In a plain Bun script, start the command yourself. It exits once the thread is idle, so its exit is your wake-up:
+
+```js
+const sent = await fap.thread_send({ thread: "fix-date", message: "Run the tests" })
+const watch = Bun.spawn(["sh", "-c", sent.watch_command], { stdout: "pipe" })
+// ... do other work ...
+const lines = await new Response(watch.stdout).text() // resolves when the watch exits
+const read = await fap.thread_read({ thread: sent.thread })
 ```
 
 One monitor can follow every thread at once: `bun cli.ts watch --all`.
@@ -52,7 +66,7 @@ Two calls hand back a receipt. `thread_send` answers with one directly, and `thr
 | `idempotency_key` | string | no | A repeat with this key answers the first. |
 | `all_scope` | boolean | no | Reach every workspace's threads. |
 
-The `thread_create` parameters are listed in the [calls reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/sdk.md). The ones that matter here are `prompt`, which starts the first turn and produces a receipt, and `idempotency_key`.
+The `thread_create` parameters are listed in [Thread setup](/protocol/thread-setup#thread_create-request). The ones that matter here are `prompt`, which starts the first turn and produces a receipt, and `idempotency_key`.
 
 ### Every answer is a result
 
@@ -103,7 +117,7 @@ This is what `thread_send` and the `prompt` of a local create answer with.
 | `events_path` | string | yes | The thread's `events.ndjson`. |
 | `watch_command` | string | yes | A shell command for this machine that follows the turn. |
 | `transport` | `cli` | no | Marks an `omo` thread driven through the omo CLI. |
-| `address` | string | no | On a successful `thread_send`, the complete `<machine>/<whole-thread-id>`, usable as the next call's `thread`. Keyed send replays carry it too. |
+| `address` | string | yes | The complete `<machine>/<whole-thread-id>`, usable as the next call's `thread`. Keyed send replays carry it too. |
 
 ### Device receipt
 
@@ -160,7 +174,7 @@ This is what an `omo` thread created with `connect({ tools })` answers with. It 
 | `turn_id` | string | no | The turn, when known. |
 | `delivery` | string | no | How the message was delivered, when known. |
 
-Arm it with `tool.monitor({ description, type: "rpc", target: made.monitor.target })`. `events()` refuses such a thread with `unsupported`, and `watch --all` leaves it out.
+Arm it with `tool.monitor({ description, type: "rpc", target: made.monitor.target })`. Such a thread exists only inside an omo session, so `tool.monitor` is always at hand. `events()` refuses the thread with `unsupported`, and `watch --all` leaves it out.
 
 ### Steer answers that aren't receipts
 
@@ -229,7 +243,7 @@ idle
 
 `<status>` is `success`, `error`, `canceled`, `interrupted` or `lost`. A `turn_ended` line is enough to know the turn is over. Read the thread for the full response, the structured output and the usage.
 
-The `description` field is required by the monitor tool, so always pass one.
+With `tool.monitor`, pass a `description` every time. The tool requires one.
 
 ```js
 await tool.monitor({
@@ -288,16 +302,16 @@ Every event carries `seq`, `turn_id` and `at`, plus the fields of its kind.
 | `kind` | string | yes | `turn_started`, `tool`, `assistant`, `steered`, `turn_ended` or `idle`. |
 | `seq` | number | yes, except `idle` | The event's number in the thread. |
 | `turn_id` | string | yes, except `idle` | The turn it belongs to. |
-| `at` | | yes, except `idle` | When the event happened. Types for the per-kind fields below aren't specified. |
-| `model` | | on `turn_started` | The model the turn runs with. |
-| `name` | | on `tool` | The tool's name. |
-| `content` | | on `tool` | The input at start, the output at end. |
-| `failed` | | no, on `tool` | Present when the tool call failed. |
-| `text` | | on `assistant` | The answer text gathered until a tool starts or the turn ends. |
-| `steer_id` | | on `steered` | The steer that went into the turn. |
-| `status` | | on `turn_ended` | `success`, `error`, `canceled`, `interrupted` or `lost`. |
-| `response` | | on `turn_ended` | The turn's answer. |
-| `error` | | no, on `turn_ended` | The error, when there is one. |
+| `at` | string | yes, except `idle` | When the event was stored, as an ISO 8601 time. |
+| `model` | string | on `turn_started` | The model the turn runs with. |
+| `name` | string | on `tool` | The tool's name. |
+| `content` | string | on `tool` | The input as JSON text at start, the output at end. |
+| `failed` | boolean | no, on `tool` | Present when the tool call failed. |
+| `text` | string | on `assistant` | The answer text gathered until a tool starts or the turn ends. |
+| `steer_id` | string | on `steered` | The steer that went into the turn. |
+| `status` | string | on `turn_ended` | `success`, `error`, `canceled`, `interrupted` or `lost`. |
+| `response` | string | on `turn_ended` | The turn's answer. It's `""` when the turn has none. |
+| `error` | string | no, on `turn_ended` | The error, when there is one. |
 
 `thinking`, `usage` and `notice` events stay in `events.ndjson` and aren't yielded. `eventLine(event)` renders the one-line form `watch` prints.
 
@@ -312,9 +326,9 @@ With `--cursor`, and always from `subscribe()`, the first value is a cursor.
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `kind` | `cursor` | yes | Marks the cursor. |
-| `seq` | number | yes | The last `seq` before the events that follow. Resume with `seq + 1`. |
+| `seq` | number | yes | The last `seq` before the events that follow. |
 
-A caller that loses the stream resumes with `from_seq: seq + 1` and misses nothing.
+A caller that loses the stream resumes with `from_seq` set to one more than the last `seq` it saw, and misses nothing. Before any event has arrived, that's the cursor's `seq` plus one.
 
 ## Every thread at once
 
@@ -329,7 +343,7 @@ await tool.monitor({
 
 Each line is `<thread name> <event line>`, and a device thread's name is `<device>/<name>`. The watch covers every thread of the state folder, including ones created after it started, and one subscription per open device thread this machine created.
 
-It never prints `idle` and never exits by itself. Stop it with `kill_bash` when the work is done. On SIGTERM or SIGINT it ends its device subscriptions before it exits.
+It never prints `idle` and never exits by itself. Stop it when the work is done, with `kill_bash` in an omo session or by ending the process in a script. On SIGTERM or SIGINT it ends its device subscriptions before it exits.
 
 A device subscription that drops is started again at the next pointer change or rescan, from the `seq` it had reached. A subscription whose pipe dropped before the device reported its starting `seq` prints `<device>/<name> notice subscription dropped before its start was known, events in between may be missing; ...` and is started again the same way.
 
@@ -351,7 +365,7 @@ On the pipe route a watch is a `subscribe` request, then `event` notifications f
 | `id` | positive integer | yes | Increases on a pipe and is never reused. The subscription is known by this id. |
 | `method` | `subscribe` | yes | The request kind. |
 | `params.thread` | non-empty string | yes | The thread to follow. |
-| `params.from_seq` | integer, 0 or more | no | Start after this position. |
+| `params.from_seq` | integer, 0 or more | no | Start at this `seq`. |
 | `params.from_turn` | string | no | Start at this turn. |
 | `params.replay` | boolean | no | Start from the first event. |
 | `params.until_idle` | boolean | no | End at `idle`. |
@@ -554,8 +568,6 @@ These are the codes the calls on this page can return. Every error carries `mess
 Each `device_unavailable` reason and its fix is listed in the [Link reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md), section 6.
 
 ## Versioning and compatibility
-
-
 
 This section matters when you attach an agent or link two machines. You can skip it if you only send and watch.
 
