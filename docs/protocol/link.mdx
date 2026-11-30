@@ -35,6 +35,8 @@ A caller never holds a link directly. `connect()` and `device(name)` pick one fo
 
 After `close()`, every later call, `hello` and subscription on that link is refused with `device_unavailable`, reason `link_closed`, phase `not_reached`. Nothing more is sent.
 
+That's the link object. A client's own `close()` closes the links it holds and lets go of its route choices, so the next call on the same client picks a route again and opens a fresh link.
+
 ## Routes
 
 | Route | Reaches | Carries a call as |
@@ -153,11 +155,13 @@ The answer is the `hello` call's answer without `kind`.
 | `method` | string | yes | `"call"`. |
 | `params.op` | string | yes | A non-empty op name from the registry, such as `thread_create`. |
 | `params.params` | object | yes | The op's own parameters. |
-| `params.env_given` | boolean | on five ops | Whether the calling client was made with `connect({ env })`. `thread_create`, `thread_send`, `thread_interrupt`, `harnesses` and `models` must carry it, and no other op does. |
+| `params.env_given` | boolean | on six ops | Whether the calling client was made with `connect({ env })`. `thread_create`, `thread_send`, `thread_interrupt`, `harnesses`, `models` and the internal `thread_receipt` must carry it, and no other op does. |
 | `params.env` | object of strings | no | What a client made with `connect({ env })` hands over. It appears in no argv and no `hello`. |
-| `params.selector` | `"exact"` or `"bare"` | on thread ops | Whether a thread is named by its whole id (`exact`) or by a value that may be a name or prefix (`bare`). `thread_create` and every op that names a thread must carry it. |
+| `params.selector` | `"exact"` or `"bare"` | on thread ops | Whether a thread is named by its whole id (`exact`) or by a value that may be a name or prefix (`bare`). `thread_create`, `thread_receipt` and every op that names a thread must carry it. |
 
-The reference host refuses a call that lacks a field it needs. Without `selector`, a thread op answers `unsupported` with reason `device_skill_outdated`. Without `env_given`, one of the five ops answers `invalid_arguments` with reason `caller_outdated`. Both refusals read as a version mismatch because an older caller is what usually omits them.
+The reference host refuses a call that lacks a field it needs. Without `selector`, a thread op answers `unsupported` with reason `device_skill_outdated` and the message `The skill on local does not speak thread protocol 5.` Without `env_given`, one of the six ops answers `invalid_arguments` with reason `caller_outdated`. Both refusals read as a version mismatch because an older caller is what usually omits them.
+
+The `thread protocol` number in that message belongs to the per-call route, where each remote command names the protocol it speaks. No pipe frame carries it. On the pipe the host fills it in itself, and a missing `selector` is the only way to meet the message.
 
 On the host every call builds its own settings from these values, and nothing writes the server's environment.
 
@@ -170,7 +174,7 @@ The answer is the call's own result, either shape. It's what the far host answer
 ```
 
 ```json
-{"jsonrpc":"2.0","id":2,"result":{"kind":"error","error":{"code":"not_found","message":"No thread matches.","next_action":"Check thread_list."}}}
+{"jsonrpc":"2.0","id":2,"result":{"kind":"error","error":{"code":"not_found","message":"No visible thread matches \"fix-date\".","next_action":"Call thread_list and pass a row's thread value.","details":{"reason":"no_thread","visible":[]}}}}
 ```
 
 | Field | Type | Required | Meaning |
@@ -190,7 +194,7 @@ The remaining `ok` fields are the op's own and depend on the op.
 An error reply is used only for two cases, set by `ERROR_REPLY` in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
 
 ```json
-{"jsonrpc":"2.0","id":3,"error":{"code":2,"message":"not dispatched"}}
+{"jsonrpc":"2.0","id":3,"error":{"code":2,"message":"The host had said goodbye and ran none of this request: send it on a fresh pipe."}}
 ```
 
 | Field | Type | Required | Meaning |
@@ -265,6 +269,8 @@ Without `replay`, `from_turn` or `from_seq`, a stream shows only turns still ope
 | `method` | string | yes | `"cancel"`. |
 | `params.id` | number | yes | The id of a call or a subscription to drop. |
 
+`cancel` drops the answer, not the work. A cancelled call keeps running on the host and may still take effect; the host only withholds its reply, and no frame says whether the op ran. After cancelling a write, read the thread. A cancelled subscription stops at once and gets no `end`. A `cancel` or a `credit` for an id the host doesn't know is ignored.
+
 ### event notification
 
 The first event of a subscription is the cursor. Later events are stored thread events with `seq`, `turn_id`, `at` and the kind's fields.
@@ -296,7 +302,7 @@ The kind's own fields are `model` on `turn_started`; `name`, `content` and `fail
 ```
 
 ```json
-{"jsonrpc":"2.0","method":"end","params":{"sub":4,"error":{"code":"device_unavailable","message":"build-box did not answer the call.","details":{"device":"build-box"}}}}
+{"jsonrpc":"2.0","method":"end","params":{"sub":4,"error":{"code":"not_found","message":"No visible thread matches \"fix-date\".","next_action":"Call thread_list and pass a row's thread value.","details":{"reason":"no_thread","visible":[]}}}}
 ```
 
 | Field | Type | Required | Meaning |
@@ -304,6 +310,8 @@ The kind's own fields are `model` on `turn_started`; `name`, `content` and `fail
 | `method` | string | yes | `"end"`. |
 | `params.sub` | number | yes | The subscription that ended. |
 | `params.error` | object | no | Present when it ended with an error. Holds `code`, `message`, and optionally `next_action` and `details`. |
+
+The host sends `end` with an error for a refusal of its own, such as a thread it can't find. A subscription to such a thread is still answered `{ sub }` first, and the `end` follows without waiting for credit. Failures of the pipe itself (`link_closed`, `cursor_unknown`, an unanswered call) are made on the caller's side and never travel in a frame.
 
 The file [frames.ndjson](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/fixtures/link/frames.ndjson) holds a line of every frame kind, the error reply and an `end` with an error.
 
@@ -337,7 +345,7 @@ A call past its deadline is given up alone when the host has sent anything since
 
 ## Subscription flow
 
-Flow control is credit based. The caller opens a subscription with 64 credits and tops the window up when 32 are left, so a slow reader only holds back its own stream.
+Flow control is credit based. The host sends nothing on a subscription, not even the cursor, until the caller has granted credit, and every event uses one. The caller writes a `credit` of 64 right after its `subscribe`, without waiting for the reply, and tops the window up when 32 are left, so a slow reader only holds back its own stream.
 
 <img className="block dark:hidden" src="/images/diagrams/link-3-light.svg" alt="Diagram: Subscription flow" />
 <img className="hidden dark:block" src="/images/diagrams/link-3-dark.svg" alt="Diagram: Subscription flow" />
@@ -349,6 +357,7 @@ sequenceDiagram
   participant C as Caller
   participant H as Host
   C->>H: subscribe { thread, until_idle: true } (id 4)
+  C->>H: credit { sub: 4, n: 64 }
   H-->>C: { sub: 4 }
   H-->>C: event { sub: 4, event: { kind: "cursor", seq } }
   loop while credit remains
@@ -473,13 +482,15 @@ Act on `next_action` when it's present. It names the call that fixes the problem
 
 There are two version fields on this route. The caller lists `versions` in its `hello` request, and the host answers `link`, which is `1` today.
 
-A host that offers only another link version answers `unsupported` with reason `link_version`, and no call is sent. Conformance clause L05 checks this with a host that offers only link 2.
+The reference host doesn't read `versions`. It answers the one link version it speaks, whatever the caller listed, and goes on serving that pipe. The caller does the comparing: when the host's `link` isn't a version it speaks, it refuses the call with `unsupported` and reason `link_version`, and no call is sent. Conformance clause L05 checks this with a host that offers only link 2.
 
 A host from before the handshake answers `hello` with `unsupported`, and the link treats it as `{ legacy: true }`. A host from before the pipe route prints its usage, exits 2 and writes nothing on stdout; the caller records `old_skill` and uses the per-call route for ten minutes.
 
 An unknown frame isn't tolerated. A line that reads as none of the frames, or carries a key none of them has, is no frame, and the host closes the pipe without dispatching it.
 
 The same applies to an id that doesn't increase, a frame before `hello`, and a second `hello`. Conformance clause L03 covers these cases.
+
+The host says nothing when it closes the pipe for one of these. It writes no error frame and exits with code 0, so on the caller's side a broken frame looks like a pipe that ended: calls still open on it fail as `unanswered`.
 
 Unknown fields are refused too. Each frame's params accept only their listed keys, so an extra key makes the line no frame.
 
@@ -514,28 +525,33 @@ for await (const event of far.events({ thread: made.thread.thread, until_idle: t
 
 The caller opens the pipe and writes `hello`, then the call.
 
-```json
+```text
 {"jsonrpc":"2.0","id":1,"method":"hello","params":{"versions":[1]}}
-{"jsonrpc":"2.0","id":2,"method":"call","params":{"op":"thread_create","params":{"harness":"codex","prompt":"Run the full suite"},"env_given":false,"selector":"bare"}}
+{"jsonrpc":"2.0","id":2,"method":"call","params":{"op":"thread_create","params":{"harness":"codex","prompt":"Run the full suite","name":"codex-5e1f0c2a","idempotency_key":"01a227d1-7c10-7b02-9d5e-3a4b5e1f0c2a","origin":{...}},"env_given":false,"selector":"bare"}}
 ```
+
+The SDK adds three parameters to a create for another machine: an `idempotency_key` when you passed none, a `name` built from that key, and `origin`, which says who is creating the thread and is cut to `{...}` here.
 
 The host answers each by id. The thread view and the receipt are cut short.
 
 ```json
 {"jsonrpc":"2.0","id":1,"result":{"link":1,"ops":["thread_create","thread_read"],"access":"full","preset_ceiling":"full-access","host_id":"3f1c2a9e-7b44-4d0e-9a51-2c8e6f0b1d77"}}
-{"jsonrpc":"2.0","id":2,"result":{"kind":"ok","thread":{"thread":"01a227d1-86a9-74fa-bb85-65d3b4ee1ed6","name":"codex-b4ee1ed6","status":"running"},"prompt":{"turn_id":"t0001","delivery":"new_turn"}}}
+{"jsonrpc":"2.0","id":2,"result":{"kind":"ok","thread":{"thread":"01a227d1-86a9-74fa-bb85-65d3b4ee1ed6","name":"codex-5e1f0c2a","status":"running"},"prompt":{"turn_id":"t0001","delivery":"new_turn"}}}
 ```
 
-`events()` rides the same pipe as a subscription.
+`events()` rides the same pipe as a subscription. The caller grants credit right after it subscribes, and the host sends nothing before that.
 
 ```json
-{"jsonrpc":"2.0","id":3,"method":"subscribe","params":{"thread":"01a227d1-86a9-74fa-bb85-65d3b4ee1ed6","until_idle":true}}
+{"jsonrpc":"2.0","id":3,"method":"subscribe","params":{"thread":"01a227d1-86a9-74fa-bb85-65d3b4ee1ed6","until_idle":true,"selector":"exact"}}
+{"jsonrpc":"2.0","method":"credit","params":{"sub":3,"n":64}}
 {"jsonrpc":"2.0","id":3,"result":{"sub":3}}
 {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"cursor","seq":0}}}
 {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"turn_ended","seq":6,"turn_id":"t0001","at":"2025-01-01T00:00:00Z","status":"success","response":"All tests pass."}}}
 {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"idle"}}}
 {"jsonrpc":"2.0","method":"end","params":{"sub":3}}
 ```
+
+The trace leaves out the turn's other events, `seq` 1 to 5, between the cursor and `turn_ended`. [Link frames](/examples/link-frames) shows a whole session as it was captured.
 
 The test [link-provider.test.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/link-provider.test.ts) runs this flow with an in-memory pipe whose far end is a link server on a second state folder. It creates, sends to, follows and closes a thread with neither `ssh` nor `hc` on `PATH`.
 
