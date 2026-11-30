@@ -3,9 +3,9 @@ title: "Architecture"
 description: "Callers to the north, agents to the south, other machines across a link"
 ---
 
-FAP (for agent protocol) is the one interface this skill speaks. A caller uses it to run agents in the background, here or on another machine, and an agent uses it to be run.
+A FAP host sits between two kinds of programs. Callers use it to run agents in the background, and agents use it to be run. The reference host is [omo-harness](https://github.com/sisyphuslabs/omo-harness-skill), and this page describes how it's laid out.
 
-FAP has three sides. Callers sit to the north, agents to the south, and other machines across a link.
+The host has three sides. Callers sit to the north, agents to the south, and hosts on other machines across a link. In the diagram, "FAP core" is the host.
 
 <img className="block dark:hidden" src="/images/diagrams/architecture-light.svg" alt="architecture diagram" />
 <img className="hidden dark:block" src="/images/diagrams/architecture-dark.svg" alt="architecture diagram" />
@@ -34,30 +34,48 @@ flowchart TB
 
 </Accordion>
 
+## The core: threads, events and runners
+
+The host keeps three things.
+
+- The thread store holds each thread's record and its turns, as files in a state folder (`~/.local/state/omo-harness` by default).
+- The event log is one file per thread. Every event an agent reports is appended to it with a sequence number, `seq`, that only goes up.
+- A runner is a background process the host starts per thread. It takes the thread's queued turns in order, drives the agent and exits when the queue is empty.
+
+Because a runner is detached from the caller, the caller can exit while a turn runs and read the result later.
+
 ## North: the SDK comes first
 
-Each call is declared once, as an op under [`scripts/src/ops/`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/ops), with its name, description, input schema, access level and retry class. The SDK, the CLI and the MCP server are all built from those definitions, as described in [sdk.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/sdk.md). The command line (`cli.ts call <op>`) and the MCP server (`cli.ts mcp`) offer the same calls the SDK does.
+Callers reach the host through the SDK, the command line or an MCP server, and all three offer the same calls.
+
+That holds because each call is declared once, as an op under [`scripts/src/ops/`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/ops), with its name, description, input schema, access level and retry class. The SDK, the command line (`cli.ts call <op>`) and the MCP server (`cli.ts mcp`) are all built from those definitions, as [sdk.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/sdk.md) describes. [Schema](/protocol/schema) lists the ops.
 
 ## South: three ways to attach an agent
 
-An agent is a spec or driver file in `~/.config/omo-harness/drivers/` (or a folder named by `OMO_HARNESS_DRIVERS`), and it shows up in `harnesses()` on that machine.
+An agent is attached with a spec file or a driver file in `~/.config/omo-harness/drivers/` (or in a folder named by `OMO_HARNESS_DRIVERS`). Once attached, it shows up in `harnesses()` on that machine.
+
+| Attachment | Use it when | Status |
+|---|---|---|
+| Spec file with `wire: "fap"` | The agent speaks FAP's JSON-lines wire on its stdin and stdout | Built |
+| Spec file with `wire: "terminal"` | The agent only has a terminal UI. The bundled bridge runs it in a terminal and speaks FAP for it | Built, text only |
+| TypeScript driver | You need full control of a vendor CLI or SDK | Built |
 
 <Note>Planned. An `acp` wire for agents that already speak ACP.</Note>
 
-| Wire | Use it when | Status |
-|---|---|---|
-| `fap` | the agent speaks FAP's JSON-lines wire on its stdin and stdout | built |
-| `terminal` | the agent only has a terminal UI, run in a terminal through the bundled bridge, which speaks FAP for it | built, text only |
-| TypeScript driver | you need full control of a vendor CLI or SDK | built |
-
+[Agents](/get-started/agents) lists the agents the reference host already drives.
 
 ## East-west: the link
 
-Almost every SDK call crosses a link, even a call on the same machine. The `fleet_events` and `watch_all` streams are the two exceptions. A link is four functions: `hello`, `call`, `subscribe` and `close`.
+A link is the connection from a caller to a host. Every call crosses one, even a call to the host on the same machine, which is why a thread here and a thread on another machine answer the same way.
 
-The route under a link can change. A call runs in-process on this machine, as one remote command per call, or over one long-lived JSON-RPC pipe.
+What changes is the route under the link.
 
-An answer reads the same on every route, so a caller can't tell a thread here from one on another machine. See [Other machines](/protocol/link).
+| Route | Carries a call as |
+|---|---|
+| Local | A function call in the caller's own process |
+| Per-call | One remote command per call |
+| Pipe | A line on one long-lived JSON-RPC pipe to the other machine |
+
+The caller doesn't pick a route. The SDK chooses one per machine, and an answer reads the same on all three. [Other machines](/protocol/link) covers the routes and the frames on the pipe.
 
 <Note>Planned. A relay provider that rides the account relay. It's meant to be handed in through `connect({ pipes })`, as described in [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md).</Note>
-
