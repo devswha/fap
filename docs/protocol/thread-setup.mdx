@@ -9,7 +9,7 @@ Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { ... } }`.
 
 ## Discovering agents and models
 
-The host calls an agent it can run a harness. `harnesses()` lists the harnesses of this machine, and a thread is created on one of them by its `id`. Each row says whether the harness is `available`, plus its `binary`, `version` and `capabilities`.
+An agent the host can run is called a harness. `harnesses()` lists the harnesses of this machine, and a thread is created on one of them by its `id`. Each row says whether the harness is `available`, plus its `binary`, `version` and `capabilities`.
 
 A harness can have more than one surface, which is one way of running it. Claude Code, for example, runs through an SDK, through a one-shot print mode or in a terminal. A new thread takes the first usable surface and keeps it.
 

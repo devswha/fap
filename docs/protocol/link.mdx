@@ -31,7 +31,7 @@ type Link = {
 
 A caller never holds a link directly. `connect()` and `device(name)` pick one for each call.
 
-`subscribe` yields a cursor `{ kind: "cursor", seq }` first, then the thread's events. Events start after that `seq`, so a caller that loses the stream can resume with `from_seq: seq + 1`.
+`subscribe` yields a cursor `{ kind: "cursor", seq }` first, then the thread's events. Events start after that `seq`, so a caller that loses the stream can resume with `from_seq` set to one more than the last `seq` it saw.
 
 After `close()`, every later call, `hello` and subscription on that link is refused with `device_unavailable`, reason `link_closed`, phase `not_reached`. Nothing more is sent.
 
