@@ -70,7 +70,7 @@ The `thread_create` parameters are listed in [Thread setup](/protocol/thread-set
 
 ### Every answer is a result
 
-Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error }`. Nothing throws, except `events()`, which throws the refusal when the thread can't be found or followed.
+Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error }`. A refusal never throws, except from `events()`, which throws the refusal when the thread can't be found or followed.
 
 ```json
 { "kind": "error", "error": { "code": "idempotency_conflict", "message": "...", "next_action": "...", "details": {} } }
@@ -112,7 +112,7 @@ This is what `thread_send` and the `prompt` of a local create answer with.
 |---|---|---|---|
 | `thread` | string | yes | The thread's id. |
 | `turn_id` | string | yes | The turn this message started or joined. |
-| `delivery` | `new_turn`, `steer`, `follow_up`, `uncertain` | yes | `follow_up` means queued behind a running turn. `uncertain` is a steer that may or may not have reached the turn. |
+| `delivery` | `new_turn`, `steer`, `follow_up`, `uncertain` | yes | `follow_up` means the message became a turn of its own, queued behind the running turn when there is one. A steer sent while no turn runs answers `follow_up` too. `uncertain` is a steer that may or may not have reached the turn. |
 | `result_path` | string | yes | The turn's `result.json`, written once when the turn ends. |
 | `events_path` | string | yes | The thread's `events.ndjson`. |
 | `watch_command` | string | yes | A shell command for this machine that follows the turn. |
@@ -132,7 +132,8 @@ This is what a send to a thread on another machine answers with, and what `promp
   "delivery": "new_turn",
   "remote_result_path": "<remote state_dir>/threads/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6/turns/t0001/result.json",
   "remote_events_path": "<remote state_dir>/threads/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6/events.ndjson",
-  "watch_command": "OMO_HARNESS_STATE='<state_dir>' bun '<omo-harness>/scripts/cli.ts' watch 'build-box/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6' --from 't0001'"
+  "watch_command": "OMO_HARNESS_STATE='<state_dir>' bun '<omo-harness>/scripts/cli.ts' watch 'build-box/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6' --from 't0001'",
+  "address": "build-box/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6"
 }
 ```
 
@@ -145,7 +146,7 @@ This is what a send to a thread on another machine answers with, and what `promp
 | `remote_result_path` | string | yes | The turn's `result.json`, a file on that machine. |
 | `remote_events_path` | string | yes | The thread's `events.ndjson`, a file on that machine. |
 | `watch_command` | string | yes | A command for this machine. It follows the thread through the link (the connection that carries every call to another machine, described below), so it needs no shell on the device. |
-| `address` | string | no | On a `thread_send`, the complete `<machine>/<whole-thread-id>`, usable as the next call's `thread`. |
+| `address` | string | yes | On a `thread_send`, `<device>/<whole-thread-id>` with the device name you called, usable as the next call's `thread`. The `prompt` of a device create carries the far machine's own name there instead, so build the address from the create's `device` and `thread.thread`. |
 
 The two paths name files on the device. A path monitor on your machine can never see them, so watch a device turn with `watch_command`.
 
@@ -182,12 +183,13 @@ Arm it with `tool.monitor({ description, type: "rpc", target: made.monitor.targe
 A `thread_send` with `delivery: "steer"` can answer with a status instead of a receipt.
 
 ```json
-{ "kind": "ok", "thread": "fix-date", "delivery": "steer", "status": "pending", "receipt_path": "<path>" }
+{ "kind": "ok", "address": "<machine>/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6", "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6", "delivery": "steer", "status": "pending", "receipt_path": "<path>" }
 ```
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `thread` | string | yes | The thread. |
+| `address` | string | yes | The complete `<machine>/<whole-thread-id>`. |
+| `thread` | string | yes | The thread's id. |
 | `delivery` | `steer` | yes | The delivery you asked for. |
 | `status` | `pending` or `failed` | yes | `pending` means no runner settled the steer within 10 s. `failed` means the runner couldn't offer it. |
 | `reason` | string | with `failed` | Why the steer couldn't be offered. |
@@ -424,14 +426,14 @@ The caller opens with 64 and tops the window up when 32 are left. A consumer tha
 ### end notification
 
 ```json
-{ "jsonrpc": "2.0", "method": "end", "params": { "sub": 4, "error": { "code": "device_unavailable", "message": "...", "details": { "reason": "cursor_unknown" } } } }
+{ "jsonrpc": "2.0", "method": "end", "params": { "sub": 4, "error": { "code": "not_found", "message": "No thread has ID 01a227d1-86a9-74fa-bb85-65d3b4ee1ed6.", "details": { "reason": "no_thread" } } } }
 ```
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `method` | `end` | yes | Sent by the host, with no id. |
 | `params.sub` | positive integer | yes | The subscription that ended. |
-| `params.error` | object | no | An error body with `code`, `message`, `next_action?` and `details?`. Absent when the subscription ended normally. |
+| `params.error` | object | no | An error body with `code`, `message`, `next_action?` and `details?`. Absent when the subscription ended normally. The host puts its own refusals here. `cursor_unknown` and `link_closed` are made on the caller's side when the pipe is gone, and never travel in a frame. |
 
 ### Flow: a device watch over a pipe
 
@@ -514,9 +516,11 @@ Idempotency keys live beside the threads, one file per key in `<state_dir>/idemp
 
 ## Idempotency
 
-Mutating calls take `idempotency_key`. A repeat with the same key answers the first result. A repeat with the same key and different arguments fails with `idempotency_conflict`.
+Six calls take `idempotency_key`: `thread_create`, `thread_send`, `thread_retract`, `thread_rename`, `thread_set_model` and `thread_set_reasoning`. A repeat with the same key answers the first result. A repeat with the same key and different arguments fails with `idempotency_conflict`.
 
-A send repeated with the same key and arguments, after the first one returned or its process died, answers the first send's turn. Two sends with one key in flight at the same moment aren't merged, so retry only after the first call has ended.
+`thread_close` and `thread_interrupt` take no key. Both are safe to repeat: a second close answers `already_closed`, and a second interrupt answers `interrupted: false`.
+
+A send repeated with the same key and arguments, after the first one returned or its process died, answers the first send's turn. Two sends with one key in flight at the same moment never make two turns. The second one waits for the first and answers the same turn. If the first is still running when that wait runs out, the second is refused with `idempotency_conflict` and the next action `Retry once that call has returned.`
 
 A write sent to another machine that was never answered isn't sent again. It answers `device_unavailable` with `details.reason: "delivery_unknown"` and `details.prior_effect: true`, and the call may have run there.
 
@@ -540,11 +544,13 @@ sequenceDiagram
     L->>D: call thread_read
     D-->>C: thread view
     C->>L: thread_send { idempotency_key: k, same arguments }
-    L->>D: call thread_send
+    L->>D: call thread_receipt { op: thread_send, params }
     D-->>C: the first send's receipt
 ```
 
 </Accordion>
+
+The repeat never sends the write a second time. The SDK asks the device for the first call's receipt with the internal `thread_receipt` op, which [Schema](/protocol/schema#thread_receipt) describes. While the device still doesn't answer, the repeat answers the same `delivery_unknown` refusal.
 
 For a lost `thread_create`, the error's `next_action` tells you to check `thread_list` on the original device and recover the receipt for that key. A missing thread in the list doesn't prove the create failed.
 
@@ -576,7 +582,7 @@ FAP has two version numbers, one for the agent wire and one for the link between
 
 | Version field | Where | Value |
 |---|---|---|
-| `fap` in a spec file | `<id>.json` in a drivers folder | `1`. Any other value is rejected with `fap: must be 1`. |
+| `fap` in a spec file | `<id>.json` in a drivers folder | `1`. Any other value is rejected with the reason `FAP spec: fap: must be 1`. |
 | `fap` in the `hello` frame | Host to agent | `1` |
 | `FAP_VERSION` | The agent's launch environment | `1` |
 | `versions` in the link `hello` request | Caller to host | A non-empty list of positive integers, such as `[1]` |
