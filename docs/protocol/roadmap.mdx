@@ -22,7 +22,7 @@ FAP ("for agent protocol") is the one interface that omo-harness, the reference 
 | Calls for the empty ACP rows | planned, slice A4 |
 | ACP agent face with round-trip proof | planned, slice A8 |
 | Relay and WebSocket routes | planned |
-| Per-op access levels enforced on every face | planned |
+| Per-op access levels and the preset ceiling, enforced on every face | built |
 | Structured output through a `submit_output` tool | planned |
 | Message queue editing (`thread_queue`) | planned |
 
@@ -369,7 +369,6 @@ A complete agent fits on one page. [fake-fap.ts](https://github.com/sisyphuslabs
 
 <Note>Planned. Relay and WebSocket routes. Today no `PipeProvider` (a pipe source handed to `connect({ pipes })`) rides the account relay, and nothing listens on a socket.</Note>
 
-<Note>Planned. Per-op access levels enforced on every face (the SDK, the command line and the MCP server). Every op declares `read`, `operate` or `full`, and `hello` reports `access: "full"`, but no route checks a call against them yet.</Note>
 
 <Note>Planned. Structured output through a `submit_output` tool, and message queue editing through `thread_queue`.</Note>
 

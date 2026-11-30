@@ -28,9 +28,7 @@ The event streams aren't ops either. `events()`, `subscribe()`, `watch_all()` an
 
 Each op declares an access level and a retry class.
 
-The access level is `read`, `operate` or `full`. In the table below, the `read` ops change nothing, the `operate` ops change a thread, and the one `full` op, `install`, changes the machine.
-
-<Note>Planned. Access levels are declared on every op, but no route checks a call against them yet.</Note>
+The access level is `read`, `operate` or `full`. In the table below, the `read` ops change nothing, the `operate` ops change a thread, and the one `full` op, `install`, changes the machine. A host answers only the ops at or under its access ceiling, as [Host ceilings](#host-ceilings) describes.
 
 The retry class says whether a call can be resent. A `read` op changes nothing, so when its answer is lost on the way back from another machine, the pipe route sends it once more on a fresh pipe.
 
@@ -75,10 +73,22 @@ omo-harness is the reference host, but any program can be a FAP host. This secti
 | `thread_retract`, `thread_set_model`, `thread_set_reasoning`, `thread_rename`, `devices` | follow this page where it offers them | leaving them out of `ops` |
 | `fleet` | (nothing) | leaving it out. It is the reference host's view across machines, not part of the core; a thread on another machine is still reached by its `<device>/<whole id>` address |
 | `install` | (nothing) | leaving it out. It installs the reference host itself, so it belongs to omo-harness and not to FAP |
+| `access`, `preset_ceiling` in `hello` | report the ceilings it holds every call to, as [Host ceilings](#host-ceilings) describes | reporting `full` and `full-access`, a host that limits nothing |
 
 An op a host leaves out of `ops` answers `unsupported` with `details.op`, as [Thread setup](/protocol/thread-setup) describes. A host may add its own parameters, results and ops, as long as it names them so they can't collide with a later FAP name.
 
 The reference host lists `structured_output` for every harness, so it never refuses a `json_schema` for lack of one.
+
+### Host ceilings
+
+A host holds every call to two ceilings and reports both in `hello`.
+
+- `access` is the highest access level of an op it answers: `read`, `operate` or `full`. An op above it answers `scope_denied` with `details.reason: "access_ceiling"`, and `details` names the `op`, the `access` it needs and the `ceiling`.
+- `preset_ceiling` is the most permissive preset a thread it runs may have, from `full-access` down through `auto` and `accept-edits` to `read-only`. A `thread_create` that names a preset above it answers `scope_denied` with `details.reason: "preset_ceiling"`. Below `full-access` the same refusal meets `extra_args`, `checks` and handed environment names that steer the agent around its preset, since each could run above the preset. `details` names the `field`, the `preset`, the `ceiling` and the presets `allowed`. A create that names no preset takes the default rule above, applied to the presets the harness lists at or under the ceiling, and a send to a thread made above a ceiling lowered since is refused the same way.
+
+Either refusal changes nothing. A caller that has seen the host's `hello` refuses the same calls itself before sending them, with `details.device`, and the host checks every call again on arrival.
+
+In the reference host the owner sets both in `~/.config/omo-harness/access.json` on that machine, as `{ "access": "operate", "preset_ceiling": "auto" }`. A field left out stays at the top, so with no file the host limits nothing. A file that can't be read or parsed fails closed to `read` and `read-only`, and each refusal carries `details.config_problem`. The file is read on every call. Only the host's own environment can name another file (`OMO_HARNESS_ACCESS_CONFIG`). A caller can't.
 
 The [conformance kit](/examples/minimal-agent#check-it-with-the-conformance-kit) checks an agent as the reference host runs it. It doesn't check a second host: that host is judged against this section and the pages it links.
 

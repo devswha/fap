@@ -146,14 +146,14 @@ The reply's `result` is the `hello` call's answer without `kind`.
 | `id` | number | yes | the id of the `hello` request |
 | `result.link` | number | yes | the link version, `1` |
 | `result.ops` | list of strings | yes | every call that host answers |
-| `result.access` | string | yes | always `"full"` |
-| `result.preset_ceiling` | string | yes | always `"full-access"` |
+| `result.access` | string | yes | the host's access ceiling: `read`, `operate` or `full` |
+| `result.preset_ceiling` | string | yes | the most permissive preset a thread there may run with |
 | `result.host_id` | string | no | the id kept in `<state_dir>/host.json`; absent from an older host that predates it |
 | `result.skill_head` | string | no | the commit the host's omo-harness checkout is at |
 
 The `Hello` type is in [link.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/link.ts), and the op list comes from [catalog.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/ops/catalog.ts).
 
-<Note>Planned. Every op declares `read`, `operate` or `full`, and `hello` reports `access: "full"` and `preset_ceiling: "full-access"`, but no route checks a call against them yet.</Note>
+Both are the host's [ceilings](/protocol/schema#host-ceilings). A host whose owner set none reports `full` and `full-access`.
 
 ### Error reply (host to caller)
 
