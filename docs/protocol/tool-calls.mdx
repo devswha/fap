@@ -3,22 +3,24 @@ title: "Tool calls"
 description: "How tool use is reported"
 ---
 
-FAP doesn't run tools for the agent. The agent runs its own tools and reports them, so a caller can see what happened and count failures.
+FAP doesn't run tools for the agent. The agent runs its own tools and reports each call, so a caller can see what happened and count the failures.
 
-This page covers the two tool frames on the agent wire, the `tool` event a caller reads back, the `failures` count on a turn, and how the permission preset decides what an agent may do. For the rest of the wire, see the [agent wire](/protocol/overview) and [turns](/protocol/prompt-turn) pages.
+This page covers four things: the two tool frames an agent writes, the `tool` event a caller reads back, the `failures` count on a turn, and what the permission preset does. For the rest of the agent wire, see the [overview](/protocol/overview) and [Prompt turn](/protocol/prompt-turn).
 
 ## Overview
 
-An agent attached over `wire: "fap"` writes one JSON object per line on stdout while a turn runs. Two of those frames describe tool use.
+An agent attached with `wire: "fap"` writes one JSON object per line on stdout while a turn runs. Two of those frames describe tool use.
 
 ```json
-{ "type": "tool_start", "id": "call_7", "name": "edit_file", "input": { "path": "src/date.ts" } }
+{ "type": "tool_start", "id": "call_7", "name": "edit", "input": { "path": "src/date.ts" } }
 { "type": "tool_end", "id": "call_7", "output": "applied 1 hunk", "failed": false }
 ```
 
-The pair shares an `id`. A `tool_end` with `failed: true` increments the turn's `failures` count in `thread_read`.
+The pair shares an `id`. A `tool_end` with `failed: true` adds one to the turn's `failures` count, which `thread_read` shows.
 
-The host folds these frames into the thread's events, and a caller reads them back with `events()`, `watch` or `thread_read`. The frames are defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts) and read by [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts).
+The host stores each frame as a `tool` event in the thread's event log, and a caller reads it back with `events()` or the receipt's watch command. The frames are defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts) and read by [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts).
+
+An agent attached with `wire: "terminal"` reports no tool calls, because the terminal bridge sees only the agent's answer. Its turns carry no `failures`.
 
 ## Message shapes
 
@@ -27,7 +29,7 @@ The host folds these frames into the thread's events, and a caller reads them ba
 The agent sends `tool_start` when it begins a tool call.
 
 ```json
-{ "type": "tool_start", "id": "call_7", "name": "edit_file", "input": { "path": "src/date.ts" } }
+{ "type": "tool_start", "id": "call_7", "name": "edit", "input": { "path": "src/date.ts" } }
 ```
 
 | Field | Type | Required | Meaning |
@@ -54,24 +56,26 @@ The agent sends `tool_end` when the tool call finishes.
 
 ### The tool event (host to caller)
 
-The host stores each tool frame as a `tool` event in the thread's `events.ndjson`. `events()` yields it whole, with `seq`, `turn_id` and `at`.
+The host stores each tool frame as a `tool` event in the thread's `events.ndjson`. `events()` yields it whole, with `seq`, `turn_id` and `at`. One call makes two events, the first for its start and the second for its end.
 
 ```json
-{ "seq": 12, "turn_id": "t0001", "at": "<time>", "kind": "tool", "name": "edit_file", "content": { "path": "src/date.ts" } }
-{ "seq": 13, "turn_id": "t0001", "at": "<time>", "kind": "tool", "name": "edit_file", "content": "no such hunk", "failed": true }
+{ "seq": 2, "turn_id": "t0001", "at": "2026-01-01T10:00:00.000Z", "kind": "tool", "name": "edit", "content": "{\"path\":\"src/date.ts\"}" }
+{ "seq": 3, "turn_id": "t0001", "at": "2026-01-01T10:00:00.001Z", "kind": "tool", "name": "edit", "content": "no such hunk", "failed": true }
 ```
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `seq` | number | yes | The event's position in the thread's log. |
 | `turn_id` | string | yes | The turn the call ran in, such as `t0001`. |
-| `at` | | yes | When the event was stored. |
+| `at` | string | yes | When the event was stored, as an ISO 8601 time. |
 | `kind` | string | yes | Always `"tool"`. |
-| `name` | string | yes | The tool's name. |
-| `content` | any JSON | no | The input at the start, the output at the end. A `tool_end` without `output` carries none. |
-| `failed` | boolean | no | Present on a failed call. |
+| `name` | string | yes | The tool's name. The end event takes it from the `tool_start` with the same `id`. |
+| `content` | string | yes | On the start event, the input as JSON text. On the end event, the output. It's `""` when the frame carried none. |
+| `failed` | boolean | no | `true` on the end event of a failed call. Absent otherwise. |
 
-`watch` prints the same event as one line, `tool <turn id> <tool name>`, as [monitors](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/monitors.md) describes.
+`content` is always a string. To read a tool's input as an object, parse the start event's `content` with `JSON.parse`.
+
+The watch command prints the same event as one line, `tool <turn id> <tool name>`, as [monitors.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/monitors.md) describes.
 
 ### failures on a turn (thread_read answer)
 
@@ -83,13 +87,17 @@ The host stores each tool frame as a `tool` event in the thread's `events.ndjson
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `failures` | object | no | Written when the turn ends. Absent on a terminal surface, which reports no tool calls, and on turns that ended before the field existed. |
+| `failures` | object | no | Written when the turn ends. Absent on a terminal agent, which reports no tool calls, and on turns that ended before the field existed. |
 | `failures.count` | number | yes | The turn's failed tool calls. |
 | `failures.since_last_edit` | number | yes | The failed calls after the turn's last successful file edit, or every failure when nothing was edited. |
 
-A file edit is a call to `Edit`, `MultiEdit`, `Write`, `NotebookEdit`, `apply_patch`, `edit`, `write`, `write_to_file`, `replace_file_content` or `multi_replace_file_content`. A `since_last_edit` above 0 is a failure the child didn't edit its way past, so read the transcript before trusting its answer.
+A turn can end `success` and still have failed calls on the way. `since_last_edit` tells the two cases apart. At 0, the agent made a successful file edit after its last failure. Above 0, the turn ended with a failure it didn't edit its way past, so read the transcript before trusting the answer.
 
-Some failed shell calls aren't counted. When the command is one simple `rg`, `grep`, `egrep`, `fgrep`, `test`, `[` or `diff` (past variable assignments and a `sh -c` wrapper) and its exit code is 1, that's a "no match" or "differs" answer, so it isn't counted.
+A file edit is a successful call to a tool named `Edit`, `MultiEdit`, `Write`, `NotebookEdit`, `apply_patch`, `edit`, `write`, `write_to_file`, `replace_file_content` or `multi_replace_file_content`. The names are compared without case. A tool with any other name, such as `edit_file`, doesn't reset the count, so an agent that wants its edits recognized reports them under one of these names.
+
+For an agent on `wire: "fap"`, every `tool_end` with `failed: true` counts.
+
+The built-in drivers skip one kind of failure. When a failed shell call is one simple `rg`, `grep`, `egrep`, `fgrep`, `test`, `[` or `diff` and its exit code is 1, that's a "no match" or "differs" answer, and it isn't counted. The rule needs the call's exit code, which those drivers read from Codex, Claude Code, pi, omp and omo. A FAP `tool_end` frame carries no exit code, so the rule never applies to it.
 
 ### permission_preset (thread_create request)
 
@@ -135,18 +143,24 @@ sequenceDiagram
 
 ## Permissions
 
-You pick a permission preset at `thread_create`, and it's one of `full-access`, `auto`, `accept-edits` or `read-only`.
+The preset is one of `full-access`, `auto`, `accept-edits` or `read-only`. What it does depends on how the agent is attached.
 
-A runner, the host process that drives a thread's turns, has no human to ask. When a harness raises an approval or a question (`command`, `file_change`, `permission`, `question`, `other`), the thread's preset answers it, and the answer is logged as a `notice` such as `declined command (read-only)`.
-
-| Preset | What it allows |
+| Attachment | What the preset does |
 |---|---|
-| `full-access` | Every kind but `question`. |
-| `accept-edits` | `file_change`. |
-| `auto` | Nothing. It declines every kind. |
-| `read-only` | Nothing. It declines every kind. |
+| Spec file with `wire: "fap"` | The host accepts all four and hands the choice over as `FAP_PRESET`. The agent enforces it. The agent wire has no approval frame, so the host never sees or answers the agent's permission questions. |
+| Spec file with `wire: "terminal"` | Only `full-access` is offered. The bridge can't answer a dialog, so the agent gets no preset. |
+| Built-in driver | The driver maps the preset to the agent's own permission mode, and the host answers whatever the agent still asks, as below. |
 
-On `wire: "fap"` every preset is accepted and handed over in the environment. An agent on `wire: "terminal"` gets no preset, since the bridge can't answer a dialog, so its only preset is `full-access`.
+The rest of this section is about built-in drivers. A runner, the host process that drives a thread's turns, has no human to ask. When the agent raises an approval or a question, the thread's preset answers it at once. The request is one of five kinds: `command`, `file_change`, `permission`, `question` or `other`.
+
+| Preset | Requests the host allows |
+|---|---|
+| `full-access` | `command`, `file_change`, `permission` and `other`. It declines `question`, which only a person could answer. |
+| `accept-edits` | `file_change` only. |
+| `auto` | None. The agent's own policy has already let through what it could prove safe, and the host declines whatever it still asks. |
+| `read-only` | None. |
+
+Each answer is logged as a `notice` event, such as `declined command (read-only)` or `allowed file_change (accept-edits)`. The table is in [approvals.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/approvals.ts), and [harnesses.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/harnesses.md) lists the mode each driver maps a preset to.
 
 <img className="block dark:hidden" src="/images/diagrams/tool-calls-2-light.svg" alt="tool-calls-2 diagram" />
 <img className="hidden dark:block" src="/images/diagrams/tool-calls-2-dark.svg" alt="tool-calls-2 diagram" />
@@ -169,8 +183,6 @@ sequenceDiagram
 
 `notice` events stay in `events.ndjson` and aren't yielded by `events()`.
 
-
-
 ## Errors
 
 Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`. The codes are listed in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts).
@@ -188,7 +200,7 @@ A tool call that fails isn't an error of the call. It shows up as `failed` on th
 
 ## Versioning and compatibility
 
-The agent wire is version 1. `FAP_VERSION` is `1` in the code and in the launch environment, and the host opens every process with `{ "type": "hello", "id": "h1", "fap": 1 }`.
+The agent wire is version 1. `FAP_VERSION` is `1` in the code and in the launch environment, and the host opens every process with a `hello` frame that carries `"fap": 1`.
 
 A spec file must carry `"fap": 1`. Any other value is rejected with `fap: must be 1`, and the file appears under `rejected` in `harnesses()`.
 
@@ -205,38 +217,51 @@ The Link's frames are in [frames.ts](https://github.com/sisyphuslabs/omo-harness
 
 ## Worked example
 
-This walks one failed edit through the reducer in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts). The agent writes two lines during turn `t0001`.
+This walks three tool calls through one turn of an agent on `wire: "fap"`. The frames are read by the reducer in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts), and the failures are counted in [failures.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/failures.ts).
+
+The agent's first edit fails. Its `tool_end` carries a field the host doesn't know, `retries`.
 
 ```json
-{ "type": "tool_start", "id": "call_7", "name": "edit_file", "input": { "path": "src/date.ts" } }
+{ "type": "tool_start", "id": "call_7", "name": "edit", "input": { "path": "src/date.ts" } }
 { "type": "tool_end", "id": "call_7", "output": "no such hunk", "failed": true, "retries": 2 }
 ```
 
-The `tool_start` case leaves the turn's state alone and emits one step.
+The host stores two `tool` events. It keeps `output` because it's a string and adds `failed: true` because the frame said `true`. It never reads `retries`, so that field is gone. The turn now stands at `count: 1`, `since_last_edit: 1`.
 
 ```json
-{ "type": "tool_start", "id": "call_7", "name": "edit_file", "input": { "path": "src/date.ts" } }
+{ "seq": 2, "turn_id": "t0001", "at": "2026-01-01T10:00:00.000Z", "kind": "tool", "name": "edit", "content": "{\"path\":\"src/date.ts\"}" }
+{ "seq": 3, "turn_id": "t0001", "at": "2026-01-01T10:00:00.001Z", "kind": "tool", "name": "edit", "content": "no such hunk", "failed": true }
 ```
 
-The `tool_end` case keeps `output` because it's a string and adds `failed: true` because the frame said `true`. It never reads `retries`, so that field is gone.
+The agent then searches the file and reports the search as failed, since `grep` found nothing.
 
 ```json
-{ "type": "tool_end", "id": "call_7", "output": "no such hunk", "failed": true }
+{ "type": "tool_start", "id": "call_8", "name": "bash", "input": { "command": "grep -c x y" } }
+{ "type": "tool_end", "id": "call_8", "output": "0", "failed": true }
 ```
 
-Neither case touches the turn's text, usage or session. The agent then ends the turn.
+The frame carries no exit code, so the host counts it like any other failure. The turn stands at `count: 2`, `since_last_edit: 2`.
+
+Last, the agent edits the file again, and this time the edit succeeds.
+
+```json
+{ "type": "tool_start", "id": "call_9", "name": "edit", "input": { "path": "src/date.ts" } }
+{ "type": "tool_end", "id": "call_9", "output": "applied 1 hunk" }
+```
+
+A successful call to a tool named `edit` is a file edit, so `since_last_edit` goes back to 0 while `count` stays at 2. The agent then ends the turn.
 
 ```json
 { "type": "turn_ended", "status": "success" }
 ```
 
-The `turn_ended` frame has no `response`, so the turn's answer is the `assistant` texts joined in order. A caller then reads the thread.
+A caller reads the thread.
 
 ```js
-const read = await harness.thread_read({ thread: "my-agent-1ed6", wait_ms: 120_000 })
-// read.turn.status is "success"; read.turn.failures is { count: 1, since_last_edit: 1 }
+const read = await harness.thread_read({ thread: "my-agent-b4ee1ed6", wait_ms: 120_000 })
+// read.turn.status is "success"; read.turn.failures is { count: 2, since_last_edit: 0 }
 ```
 
-`since_last_edit` is 1 because the turn made no successful file edit, so every failure counts. Read the transcript before trusting the answer.
+Two calls failed, and the agent edited its way past both. Had the turn ended after `call_8`, `since_last_edit` would be 2, and the transcript would be worth reading before trusting the answer.
 
-A complete agent that writes these frames fits on one page, and [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts) is one. The full protocol description is in [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md).
+A complete agent that speaks this wire fits on one page, and [A minimal agent](/examples/minimal-agent) builds one. The full protocol description is in [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md).
