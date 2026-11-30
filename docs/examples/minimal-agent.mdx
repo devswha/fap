@@ -139,15 +139,15 @@ One detail changes when the caller is itself an agent. A thread created from ins
 
 ## Check it with the conformance kit
 
-The reference repo ships a conformance kit, [`conformance.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/conformance.ts). It runs real threads through the host and checks the mechanics a caller relies on: a first turn, the session and its resume, a failing turn, interrupt, queue order, steer, structured output, usage, the ready signal and recovery after a crash. It judges an agent as the reference host runs it, not a host: a second host is held to [What a host must offer](/protocol/schema#what-a-host-must-offer).
+The reference repo ships a conformance kit, [`conformance.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/conformance.ts). It runs real threads through the host and checks the mechanics a caller relies on: a first turn, the session and its resume, a failing turn, interrupt, queue order, steer, structured output, usage, the ready signal and recovery after a crash. It judges an agent as the reference host runs it, not a host: a second host is held to [What a host must offer](/protocol/schema#what-a-host-must-offer).
 
-The kit can't run against a real agent, because it needs switches no real agent has, such as holding a turn open or failing on purpose. It runs against a stand-in instead: a test agent that speaks FAP the way yours does and also follows the kit's protocol in [`protocol.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/conformance/protocol.ts). A stand-in does three extra things.
+The kit can't run against a real agent, because it needs switches no real agent has, such as holding a turn open or failing on purpose. It runs against a stand-in instead: a test agent that speaks FAP the way yours does and also follows the kit's protocol in [`protocol.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/conformance/protocol.ts). A stand-in does three extra things.
 
 - It records its launch, each stdin line and its ready signal in the file `HARNESS_KIT_RECORD` names.
 - It honors the modes in `HARNESS_KIT_MODE`, such as `fail`, `hold` and `ignore_steer`, and the release file in `HARNESS_KIT_HOLD`.
 - It reports the kit's fixed token counts as its usage.
 
-[`fake-fap.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts) is a complete stand-in to copy. It's the agent on this page with those hooks added. Change one thing in your copy: the file imports the kit's protocol module by a path relative to the repo, which fails anywhere else. The kit hands every launch the module's absolute path in `HARNESS_KIT_PROTOCOL`, so replace the file's whole `import { ... } from "../../src/conformance/protocol.ts"` statement with this one. It names all nine things the file uses.
+[`fake-fap.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/tests/support/fake-fap.ts) is a complete stand-in to copy. It's the agent on this page with those hooks added. Change one thing in your copy: the file imports the kit's protocol module by a path relative to the repo, which fails anywhere else. The kit hands every launch the module's absolute path in `HARNESS_KIT_PROTOCOL`, so replace the file's whole `import { ... } from "../../src/conformance/protocol.ts"` statement with this one. It names all nine things the file uses.
 
 ```ts
 const { recordLaunch, recordFact, modesOf, holdTurn, holdReply, FAIL_TEXT, KIT_USAGE, BAD_JSON_ANSWER, TWO_JSON_ANSWER } = await import(

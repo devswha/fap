@@ -9,7 +9,7 @@ This page covers both ends of that stream. First comes what an agent writes, the
 
 The two ends use different names. An agent's frames carry a `type`, such as `assistant` or `tool_start`. The events a caller reads carry a `kind`, such as `assistant` or `tool`, and there are fewer of them: the host joins text pieces into one event, stores a tool's start and end as two `tool` events, and keeps thinking, usage and notices in the log without streaming them.
 
-The wire is defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts). The host folds frames into a turn in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts).
+The wire is defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-spec.ts). The host folds frames into a turn in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-frames.ts).
 
 ## Overview
 
@@ -24,7 +24,7 @@ The wire is defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness
 | `session` | `id`, `file?` | Where to resume this conversation next time. |
 | `turn_ended` | `status`, `response?`, `error?` | The last frame of the turn. |
 
-The agent sends these frames only while a turn runs. The host sends its own frames (`hello`, `prompt`, `steer`, `abort`), which [the FAP reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md) describes in section 5.
+The agent sends these frames only while a turn runs. The host sends its own frames (`hello`, `prompt`, `steer`, `abort`), which [the FAP reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/fap.md) describes in section 5.
 
 ## Rules of the stream
 
@@ -34,7 +34,7 @@ A line on stdout that isn't JSON is ignored. stderr is kept and shown when the p
 
 The last frame of every turn is `turn_ended`. If a prompt was acked `queued`, the host still waits for that turn's own `turn_ended`.
 
-Frames carry no turn id. The host reads each one as part of the turn whose prompt it sent last, so write nothing after `turn_ended` until the next `prompt` arrives. A late frame joins the next turn, and a late `turn_ended` ends it.
+A turn's frames are the ones written after its prompt's `ack`, up to its own `turn_ended`. The host drops a frame written before the ack or after that `turn_ended`. Any frame below may also carry `turn_id`, the id from the prompt it belongs to; the host drops a frame whose `turn_id` names another turn. Tag your frames when something of yours can still write after `turn_ended`.
 
 ## Agent frames
 
@@ -274,7 +274,7 @@ A caller that loses the stream resumes with `from_seq` set to one more than the 
 
 You don't write these frames yourself. `events()` and the watch command send them for you when the thread is on another machine. This section is for reading a trace or writing a host.
 
-On another machine, a subscription rides the pipe route as JSON-RPC 2.0, one object per line. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts), and [the link reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md) covers the whole route.
+On another machine, a subscription rides the pipe route as JSON-RPC 2.0, one object per line. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/frames.ts), and [the link reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/link.md) covers the whole route.
 
 ### subscribe request
 
@@ -432,7 +432,7 @@ A pipe that died before the first cursor came back ends with `cursor_unknown` wh
 | `device_unavailable` with reason `hello_failed` | The far end didn't answer `hello`. | The pipe didn't start or its process ended. | Check the machine with `devices()`, then `device(name).install()`. |
 | `unsupported` with reason `link_version` | The far end speaks another link version. | No common version. Nothing was sent. | Update omo-harness on both machines. |
 
-The full code list lives in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts). Act on `next_action`, since it names the call that fixes the problem.
+The full code list lives in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/core/result.ts). Act on `next_action`, since it names the call that fixes the problem.
 
 ## Versioning and compatibility
 
@@ -456,7 +456,7 @@ A host from before the pipe route has no `link serve`. The caller records `old_s
 
 ## Worked example
 
-This trace follows one turn through the host's reducer in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts). A complete agent that writes frames like these is [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts).
+This trace follows one turn through the host's reducer in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-frames.ts). A complete agent that writes frames like these is [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/tests/support/fake-fap.ts).
 
 The agent writes these lines on stdout:
 

@@ -138,7 +138,7 @@ New to FAP? Read the [Introduction](docs/get-started/introduction.mdx), then bui
 
 ## Reference implementation
 
-[omo-harness](https://github.com/sisyphuslabs/omo-harness-skill) is the reference host. It runs agents such as Claude Code and Codex through FAP. The docs describe it at commit `719e952`, and every source link points at that commit.
+[omo-harness](https://github.com/sisyphuslabs/omo-harness-skill) is the reference host. It runs agents such as Claude Code and Codex through FAP. The docs describe it at commit `6e35377`, and every source link points at that commit.
 
 ## License
 

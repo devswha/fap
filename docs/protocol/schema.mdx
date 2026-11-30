@@ -5,7 +5,7 @@ description: "Every FAP v1 operation and its parameters, from the reference regi
 
 An op is one call a caller can make, such as `thread_create`. This page lists every op of FAP v1 with its parameters. The pages named under each op describe what it answers.
 
-The tables are rendered from the op registry in [scripts/src/ops](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/ops/index.ts) at commit `719e952`. The same data is in this repository as JSON, in [`schema/ops.json`](https://github.com/sisyphuslabs/fap/blob/main/schema/ops.json), where each op's `input` is a JSON Schema.
+The tables are rendered from the op registry in [scripts/src/ops](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/ops/index.ts) at commit `6e35377`. The same data is in this repository as JSON, in [`schema/ops.json`](https://github.com/sisyphuslabs/fap/blob/main/schema/ops.json), where each op's `input` is a JSON Schema.
 
 ## How to read this page
 
@@ -15,14 +15,14 @@ A few rules hold for every op.
 
 - A parameter is required only where the Required column says `yes`. A parameter given as `null` counts as left out.
 - An unknown parameter is refused with `invalid_arguments`, and `details.accepted` lists the names the op takes. `install` is the one exception: it drops a name it doesn't know.
-- An op may refuse more than its schema says. `thread_create` without `harness` is the main case. The schemas also type `wait_ms`, `max_bytes` and `from_seq` as plain numbers and give their bounds only in the description. `thread_read` refuses a `wait_ms` that isn't a whole number from 1 to 600000 and a `max_bytes` that isn't a whole number from 1 to 1048576. `thread_close` doesn't check its `wait_ms` yet.
+- An op may refuse more than its schema says. `thread_create` without `harness` is the main case. Bounded numbers carry their bounds: `wait_ms` is an integer from 1 to 600000 on `thread_read` and `thread_close`, `max_bytes` an integer from 1 to 1048576, and `from_seq` an integer of at least 0, each as `type`, `minimum` and `maximum`. A value outside them answers `invalid_arguments`, such as `wait_ms must be an integer from 1 to 600000.`
 - `thread` in an answer has one of two shapes. It's the thread view, an object, in the answers that describe a thread: `thread_create`, `thread_read`, `thread_rename`, `thread_set_model` and `thread_set_reasoning`. It's the thread's id, a string, in receipts and in the answers of `thread_interrupt`, `thread_retract` and `thread_close`.
 - A `thread` parameter takes the thread's id, its name, its alias, or 8 or more leading characters of its id. For a thread on another machine it takes `<device>/<whole id>`. [Thread setup](/protocol/thread-setup#naming-and-addressing) has the details.
 - No op takes a `device` parameter. To run an op on another machine, call it on `device(name)` in the SDK, pass `--device <name>` to `cli.ts call`, or pass the `device` argument of the MCP tool.
 
 Three ops are internal and aren't in the table: `hello`, `thread_receipt` and `fleet_local`. No client has a method for them, though `call(op, params)` still runs each by name. A host that other machines call has to answer them, so [Internal ops](#internal-ops) describes each.
 
-The event streams aren't ops either. `events()`, `subscribe()`, `watch_all()` and `fleet_events()` are methods of the SDK client. [Events](/protocol/events) and [Receipts and watching](/protocol/receipts) cover the first three, and [fleet.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fleet.md) the last.
+The event streams aren't ops either. `events()`, `subscribe()`, `watch_all()` and `fleet_events()` are methods of the SDK client. [Events](/protocol/events) and [Receipts and watching](/protocol/receipts) cover the first three, and [fleet.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/fleet.md) the last.
 
 ## Access and retry
 
@@ -65,18 +65,20 @@ omo-harness is the reference host, but any program can be a FAP host. This secti
 | Part | A host must | A host may leave it out by |
 |---|---|---|
 | `harnesses`, `thread_create`, `thread_send`, `thread_read`, `thread_list`, `thread_interrupt`, `thread_close` | offer every one | (none: these are the core) |
-| `thread_send` with `delivery: "auto"` or `"follow_up"` on a thread whose turn is running | queue the message as its own turn behind the running one, answer `delivery: "follow_up"` with that turn's `turn_id`, run queued turns one at a time in order, and show them as `queued` in `thread_read` | (none: refusing a send because the agent is busy breaks every caller that sends twice) |
+| `thread_send` with `delivery: "follow_up"` on a thread whose turn is running | queue the message as its own turn behind the running one, answer `delivery: "follow_up"` with that turn's `turn_id`, run queued turns one at a time in order, and show them as `queued` in `thread_read` | (none: refusing a send because the agent is busy breaks every caller that sends twice) |
+| `thread_send` with `delivery: "auto"` (the default) on a thread whose turn is running | steer the running turn where the harness lists `steer: true`, and otherwise queue the message exactly as `follow_up` does | (none) |
 | `delivery: "steer"` | steer only where the harness lists `steer: true` | listing `steer: false` and answering `unsupported`, so the caller sends `follow_up` instead |
 | `permission_preset` | apply every preset a harness lists in `capabilities.presets` | not listing it. A preset the harness doesn't list answers `unsupported` with `details.supported`. When the caller leaves `permission_preset` out, the host uses `full-access` if the harness lists it and otherwise the first preset it lists, and `thread_read` reports the preset in use |
 | `models` | answer for every harness it lists | answering `unsupported` with reason `models_unlisted` (the harness then takes any model name), or leaving `models` out of `ops` |
 | `fork_from` | continue a copy of the named thread's conversation where the harness lists `fork: true` | listing `fork: false` and answering `unsupported` |
 | `json_schema` | apply it where the harness lists `structured_output` (`native` or `prompted`) | leaving `structured_output` out of that harness's `capabilities` and answering `unsupported` |
-| `thread_retract`, `thread_set_model`, `thread_set_reasoning`, `thread_rename`, `devices`, `fleet` | follow this page where it offers them | leaving them out of `ops` |
+| `thread_retract`, `thread_set_model`, `thread_set_reasoning`, `thread_rename`, `devices` | follow this page where it offers them | leaving them out of `ops` |
+| `fleet` | (nothing) | leaving it out. It is the reference host's view across machines, not part of the core; a thread on another machine is still reached by its `<device>/<whole id>` address |
 | `install` | (nothing) | leaving it out. It installs the reference host itself, so it belongs to omo-harness and not to FAP |
 
 An op a host leaves out of `ops` answers `unsupported` with `details.op`, as [Thread setup](/protocol/thread-setup) describes. A host may add its own parameters, results and ops, as long as it names them so they can't collide with a later FAP name.
 
-The reference host at `719e952` falls short of this table in one row. When a harness doesn't list `full-access` and the caller leaves `permission_preset` out, it doesn't take the first listed preset: it answers `unsupported` with reason `preset_unsupported` and `details.supported`. Every built-in harness lists `full-access`, so only a driver file of your own can meet this. It also lists `structured_output` for every harness, so it never refuses a `json_schema` for lack of one.
+The reference host lists `structured_output` for every harness, so it never refuses a `json_schema` for lack of one.
 
 The [conformance kit](/examples/minimal-agent#check-it-with-the-conformance-kit) checks an agent as the reference host runs it. It doesn't check a second host: that host is judged against this section and the pages it links.
 
@@ -191,7 +193,7 @@ It answers `{ thread, closed, reason, canceled_turns? }`, plus `device` for a th
 | `all_scope` | boolean |  | Reach every workspace's threads. |
 | `force` | boolean |  | Stop the running turn and drop queued ones. |
 | `graceful` | boolean |  | Wait for the running turn to end. |
-| `wait_ms` | number |  | Wait for the running turn first; at most 600000. |
+| `wait_ms` | integer |  | Wait for the running turn first; at most 600000. |
 
 ## thread_list
 
@@ -215,8 +217,8 @@ It answers `{ address, thread, items, truncated, next_cursor?, turn?, wait? }`. 
 | `thread` | string | yes | Id, name, alias, or &lt;device&gt;/&lt;whole id&gt;. |
 | `all_scope` | boolean |  | Reach every workspace's threads. |
 | `cursor` | string |  | An earlier read's next_cursor: older items. |
-| `max_bytes` | number |  | Default 131072, at most 1048576. |
-| `wait_ms` | number |  | Wait for the running turn first; at most 600000. |
+| `max_bytes` | integer |  | Default 131072, at most 1048576. |
+| `wait_ms` | integer |  | Wait for the running turn first; at most 600000. |
 
 ## thread_rename
 
@@ -257,7 +259,7 @@ It answers `{ harness, default?, models }`. A harness that can't list its models
 
 Read a fleet snapshot: every thread on every reachable machine, with who started it.
 
-It answers `{ as_of, machines, nodes, roots, external }`. A machine that fails or doesn't answer within `timeout_ms` is a row marked unreachable, with its error. [fleet.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fleet.md) describes the snapshot.
+It answers `{ as_of, machines, nodes, roots, external }`. A machine that fails or doesn't answer within `timeout_ms` is a row marked unreachable, with its error. [fleet.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/fleet.md) describes the snapshot.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -299,20 +301,20 @@ Looks up the answer of a keyed write that was already made. A caller sends it in
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `op` | string | yes | The original op: `thread_create`, `thread_send`, `thread_retract`, `thread_rename` or `thread_set_model`. |
+| `op` | string | yes | The original op: `thread_create`, `thread_send`, `thread_retract`, `thread_rename`, `thread_set_model` or `thread_set_reasoning`. |
 | `params` | object | yes | The original call's parameters, with its `idempotency_key`. |
 | `thread` | string | | For a create, the whole id the caller believes the thread has. A create whose stored thread is another one is refused. |
 
-For a create it answers the first create's answer with `key` added: `{ key, thread, prompt? }`, where `thread` is the thread view. For the other four it answers `{ receipt, key, thread }`, where `receipt` is the first call's answer and `thread` is the thread's id.
+For a create it answers the first create's answer with `key` added: `{ key, thread, prompt? }`, where `thread` is the thread view. For the other five it answers `{ receipt, key, thread }`, where `receipt` is the first call's answer and `thread` is the thread's id.
 
-It refuses with `not_found` (`No receipt for those arguments was found.`) when no call with that key and those arguments is on record, with `idempotency_conflict` when a create's key belongs to other arguments or another thread, and with `invalid_arguments` when `op` isn't one of the five or `params` carries no key. `thread_set_reasoning` takes a key but has no receipt lookup, so after a lost answer read the thread to see its `reasoning`.
+It refuses with `not_found` (`No receipt for those arguments was found.`) when no call with that key and those arguments is on record, with `idempotency_conflict` when a create's key belongs to other arguments or another thread, and with `invalid_arguments` when `op` isn't one of the six or `params` carries no key.
 
 On the link, a `thread_receipt` call carries `env_given` and `selector` like the op it asks about.
 
 ### fleet_local
 
-Reads one machine's rows for the fleet snapshot. It takes `{ include_archived? }` and answers `{ machine, host_id, as_of, nodes, aliases, skill_head? }`. [fleet.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fleet.md) describes the rows.
+Reads one machine's rows for the fleet snapshot. It takes `{ include_archived? }` and answers `{ machine, host_id, as_of, nodes, aliases, skill_head? }`. [fleet.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/fleet.md) describes the rows.
 
 ## Agent wire frames
 
-The agent wire isn't an op. Its frames are listed in the [overview](/protocol/overview#agent-wire-shapes), [Initialization](/protocol/initialization), [Prompt turn](/protocol/prompt-turn) and [Events](/protocol/events), and defined in [`scripts/src/driver/fap-spec.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
+The agent wire isn't an op. Its frames are listed in the [overview](/protocol/overview#agent-wire-shapes), [Initialization](/protocol/initialization), [Prompt turn](/protocol/prompt-turn) and [Events](/protocol/events), and defined in [`scripts/src/driver/fap-spec.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-spec.ts).

@@ -18,7 +18,7 @@ Most of this page describes what the SDK does for you. Read on from [Routes](#ro
 
 ## A link is four functions
 
-Every call a client makes crosses a link, including a call on this machine. In code a link is the `Link` type, defined in [link.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/link.ts).
+Every call a client makes crosses a link, including a call on this machine. In code a link is the `Link` type, defined in [link.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/link.ts).
 
 ```ts
 type Link = {
@@ -51,7 +51,7 @@ The route is chosen per caller before its first call to a machine and held for t
 
 Every route answers the same. Clause L22 of the link conformance kit runs one call sequence on all three routes and compares the answers once `details.link` is dropped.
 
-The choice follows this order, as described in [references/link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md). ssh is the transport when `OMO_HARNESS_TRANSPORT=ssh` is set, or when `ssh` is on `PATH` and `hc` isn't.
+The choice follows this order, as described in [references/link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/link.md). ssh is the transport when `OMO_HARNESS_TRANSPORT=ssh` is set, or when `ssh` is on `PATH` and `hc` isn't.
 
 | Step | Condition | Route |
 |---|---|---|
@@ -91,7 +91,7 @@ sequenceDiagram
 
 ## Pipe frames
 
-The pipe route speaks JSON-RPC 2.0, one object per line. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+The pipe route speaks JSON-RPC 2.0, one object per line. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/frames.ts).
 
 | Frame | Sent by | Params | Answer |
 |---|---|---|---|
@@ -159,9 +159,7 @@ The answer is the `hello` call's answer without `kind`.
 | `params.env` | object of strings | no | What a client made with `connect({ env })` hands over. It appears in no argv and no `hello`. |
 | `params.selector` | `"exact"` or `"bare"` | on thread ops | Whether a thread is named by its whole id (`exact`) or by a value that may be a name or prefix (`bare`). `thread_create`, `thread_receipt` and every op that names a thread must carry it. |
 
-The reference host refuses a call that lacks a field it needs. Without `selector`, a thread op answers `unsupported` with reason `device_skill_outdated` and the message `The skill on local does not speak thread protocol 5.` Without `env_given`, one of the six ops answers `invalid_arguments` with reason `caller_outdated`. Both refusals read as a version mismatch because an older caller is what usually omits them.
-
-The `thread protocol` number in that message belongs to the per-call route, where each remote command names the protocol it speaks. No pipe frame carries it. On the pipe the host fills it in itself, and a missing `selector` is the only way to meet the message.
+The host refuses a call that lacks a field it needs. Without `selector`, a thread op answers `invalid_arguments` with reason `missing_field` and `details.field: "selector"`; clause L38 checks this. Without `env_given`, one of the six ops answers `invalid_arguments` with reason `caller_outdated`, because an older caller is what omits it.
 
 On the host every call builds its own settings from these values, and nothing writes the server's environment.
 
@@ -191,7 +189,7 @@ The remaining `ok` fields are the op's own and depend on the op.
 
 ### Error reply
 
-An error reply is used only for two cases, set by `ERROR_REPLY` in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+An error reply is used only for two cases, set by `ERROR_REPLY` in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/frames.ts).
 
 ```json
 {"jsonrpc":"2.0","id":3,"error":{"code":2,"message":"The host had said goodbye and ran none of this request: send it on a fresh pipe."}}
@@ -313,7 +311,7 @@ The kind's own fields are `model` on `turn_started`; `name`, `content` and `fail
 
 The host sends `end` with an error for a refusal of its own, such as a thread it can't find. A subscription to such a thread is still answered `{ sub }` first, and the `end` follows without waiting for credit. Failures of the pipe itself (`link_closed`, `cursor_unknown`, an unanswered call) are made on the caller's side and never travel in a frame.
 
-The file [frames.ndjson](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/fixtures/link/frames.ndjson) holds a line of every frame kind, the error reply and an `end` with an error.
+The file [frames.ndjson](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/tests/fixtures/link/frames.ndjson) holds a line of every frame kind, the error reply and an `end` with an error.
 
 ## Call flow
 
@@ -428,7 +426,7 @@ sequenceDiagram
 
 ## When a call fails
 
-A failed remote call says whether it can have run. The phases are defined in [outcome.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/outcome.ts).
+A failed remote call says whether it can have run. The phases are defined in [outcome.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/outcome.ts).
 
 `device_unavailable` carries `details.link: { phase, route }`. `not_reached` means nothing happened, so it's safe to retry; `unanswered` means the call may have run, so read the target back before sending again.
 
@@ -482,7 +480,7 @@ Act on `next_action` when it's present. It names the call that fixes the problem
 
 There are two version fields on this route. The caller lists `versions` in its `hello` request, and the host answers `link`, which is `1` today.
 
-The reference host doesn't read `versions`. It answers the one link version it speaks, whatever the caller listed, and goes on serving that pipe. The caller does the comparing: when the host's `link` isn't a version it speaks, it refuses the call with `unsupported` and reason `link_version`, and no call is sent. Conformance clause L05 checks this with a host that offers only link 2.
+The host reads `versions`. When it speaks none of them, it answers the `hello` with error code 3 (`link_version`) and `data.versions`, the versions it does speak, and dispatches nothing after it on that pipe; clause L37 checks this. The caller compares as well: when the host's `link` isn't a version it speaks, it refuses the call with `unsupported` and reason `link_version`, and no call is sent. It reads an error code 3 the same way. Conformance clause L05 checks this with a host that offers only link 2.
 
 A host from before the handshake answers `hello` with `unsupported`, and the link treats it as `{ legacy: true }`. A host from before the pipe route prints its usage, exits 2 and writes nothing on stdout; the caller records `old_skill` and uses the per-call route for ten minutes.
 
@@ -496,11 +494,11 @@ Unknown fields are refused too. Each frame's params accept only their listed key
 
 An op the host doesn't list in `hello.ops` is refused before it's sent, with `details.host_revision` naming the host's commit.
 
-The agent wire to a harness has its own version, `fap: 1` in its `hello` frame and `FAP_VERSION=1` in the launch environment, as defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
+The agent wire to a harness has its own version, `fap: 1` in its `hello` frame and `FAP_VERSION=1` in the launch environment, as defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-spec.ts).
 
 ## Worked example: a thread on another machine over a pipe
 
-This example follows the device create in [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md). Every frame below is built by `encode` in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+This example follows the device create in [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/fap.md). Every frame below is built by `encode` in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/frames.ts).
 
 First, give the machine a pipe command in `~/.config/omo-harness/links.json`.
 
@@ -553,6 +551,6 @@ The host answers each by id. The thread view and the receipt are cut short.
 
 The trace leaves out the turn's other events, `seq` 1 to 5, between the cursor and `turn_ended`. [Link frames](/examples/link-frames) shows a whole session as it was captured.
 
-The test [link-provider.test.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/link-provider.test.ts) runs this flow with an in-memory pipe whose far end is a link server on a second state folder. It creates, sends to, follows and closes a thread with neither `ssh` nor `hc` on `PATH`.
+The test [link-provider.test.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/tests/link-provider.test.ts) runs this flow with an in-memory pipe whose far end is a link server on a second state folder. It creates, sends to, follows and closes a thread with neither `ssh` nor `hc` on `PATH`.
 
 <Note>Planned. A relay route through omo's account relay, and a WebSocket route. Both slot in as route providers without changing calls, events or callers.</Note>

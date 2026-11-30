@@ -1,5 +1,5 @@
 {
-  "$comment": "Generated from sisyphuslabs/omo-harness-skill@719e952 scripts/src/ops",
+  "$comment": "Generated from sisyphuslabs/omo-harness-skill@6e35377 scripts/src/ops",
   "version": 1,
   "ops": [
     {
@@ -475,7 +475,9 @@
             "description": "Wait for the running turn to end."
           },
           "wait_ms": {
-            "type": "number",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600000,
             "description": "Wait for the running turn first; at most 600000."
           }
         },
@@ -539,11 +541,15 @@
             "description": "An earlier read's next_cursor: older items."
           },
           "max_bytes": {
-            "type": "number",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1048576,
             "description": "Default 131072, at most 1048576."
           },
           "wait_ms": {
-            "type": "number",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600000,
             "description": "Wait for the running turn first; at most 600000."
           }
         },

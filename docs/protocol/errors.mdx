@@ -14,11 +14,11 @@ if (made.kind === "error") {
 }
 ```
 
-This page covers the error answer, every error code, the pipe route's error frames, and how a failed call to another machine tells you whether it ran. If you only call agents on your own machine, the first two sections are all you need. For the calls themselves, see the [FAP reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md). For routes and frames between machines, see [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md).
+This page covers the error answer, every error code, the pipe route's error frames, and how a failed call to another machine tells you whether it ran. If you only call agents on your own machine, the first two sections are all you need. For the calls themselves, see the [FAP reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/fap.md). For routes and frames between machines, see [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/link.md).
 
 ## The error answer
 
-The shape is defined in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts). Here's a refusal from a call to another machine that didn't answer.
+The shape is defined in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/core/result.ts). Here's a refusal from a call to another machine that didn't answer.
 
 ```json
 {
@@ -76,20 +76,20 @@ These are the keys the reference host sets. Others may appear.
 
 ## Error codes
 
-The full list lives in `ERROR_CODES` in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts).
+The full list lives in `ERROR_CODES` in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/core/result.ts).
 
 | Code | When | Why | What to do |
 |---|---|---|---|
 | `invalid_arguments` | The input failed its schema. | A parameter is missing, mistyped or unknown. `thread_create` with `device` is also refused here, as are an empty `writes` entry and a `json_schema` that breaks the strict rules. | Fix the parameters. `thread_create` without `harness` lists the harness ids it takes. |
 | `not_found` | No thread, agent or device matches. | The `thread` value matched nothing. A qualified name, alias or prefix answers `not_found` with `not_a_whole_id` before the machine is asked. | Check the value, or use `<device>/<whole-id>`. |
 | `ambiguous_target` | A prefix or name matched more than one thread. | Several threads share that prefix or name. | Use a longer prefix or the whole id. |
-| `scope_denied` | The thread belongs to another workspace. | A client sees its own workspace's threads by default. The host's read-only HTTP face (`cli.ts serve`) reuses the code for a request without its bearer token. | Pass `all_scope: true`. |
+| `scope_denied` | The thread belongs to another workspace. | A client sees its own workspace's threads by default. The host's read-only HTTP face (`cli.ts serve`) reuses the code for a request without its bearer token. `details.reason` tells them apart. | Pass `all_scope: true`, or send the bearer token. |
 | `alias_taken`, `name_conflict` | The name or alias is in use. | A live thread already holds it. | Pick another name, or close the other thread. |
 | `model_not_found`, `model_ambiguous` | The model id didn't resolve to one model. | Model resolution failed. | Pick an id from `models({ harness })`. |
 | `thinking_level_unsupported` | omo's own thread tools refused a reasoning level, on `thread_set_reasoning` of an `omo` thread. | The session's model doesn't take that level. The host never raises this code itself: a level a harness doesn't list answers `unsupported` with reason `reasoning_unsupported`, and a level outside the seven names answers `invalid_arguments`. | Use a level that model takes. |
 | `message_too_large` | A message is over 32768 bytes. | That's the message limit. | Put the long text in a file and name the file. |
 | `cursor_stale` | The cursor doesn't point into the transcript. | The cursor you passed isn't valid for this thread's transcript. | Read the thread again without that cursor. |
-| `idempotency_conflict` | A key can't answer this call. | The key was used before with other arguments (also when the other call named another thread). Or the first call with the key is still running, and the message ends `is held by a call that is still running`. Or the first call's receipt is missing, or a fork made under the key stopped with its outcome unknown (`details.reason: "fork_indeterminate"`). | Other arguments: use a new key, or repeat the first call's arguments. Still running: retry once that call has returned. Unknown fork: don't fork again. |
+| `idempotency_conflict` | A key can't answer this call. | `details.reason` names the cause: `arguments_differ` (the key was used with other arguments), `key_in_use` (the first call with the key is still running), `other_thread` (the key belongs to another thread), `receipt_missing` (the first call's receipt is gone), `key_owned_twice` (two creates own the key on one machine) or `fork_indeterminate` (a fork made under the key stopped with its outcome unknown). | Other arguments: use a new key, or repeat the first call's arguments. Still running: retry once that call has returned. Unknown fork: don't fork again. |
 | `unsupported` | The agent or route can't do this. | The harness lacks a preset, level, steer, fork, a model list or an event stream, or there's neither `hc` (herdr-core, a terminal multiplexer) nor `ssh` to reach a machine. Link reasons such as `no_pipe` also land here. | Read `details` for the harness, the wanted value and `supported`. For steer, send `follow_up` or interrupt first. |
 | `closed` | The thread is closed. | The thread is closing or archived, and the call would change it. You get this when you name the thread by its id. Its name and alias were freed when it closed, so they answer `not_found`. | Create a new thread. `thread_read` still reads a closed thread by its id. |
 | `harness_unavailable` | The agent can't run. | Its binary isn't on that machine, or its model list failed. | Install the agent, then check `harnesses()`. |
@@ -100,7 +100,7 @@ The full list lives in `ERROR_CODES` in [result.ts](https://github.com/sisyphusl
 
 ## Link failure reasons
 
-A call to another machine that fails says how far it got, because that decides whether you can send it again. The logic lives in [outcome.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/outcome.ts).
+A call to another machine that fails says how far it got, because that decides whether you can send it again. The logic lives in [outcome.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/outcome.ts).
 
 A `not_reached` call can't have run. An `unanswered` call was sent and no whole answer came back, so it may have run.
 
@@ -130,8 +130,11 @@ A read whose answer was lost on the pipe route is sent once more on a fresh pipe
 | `no_thread` | `not_found` | No thread matches the `thread` value, or no thread has that whole id. `details.visible` lists the ids in scope. |
 | `not_a_whole_id` | `not_found` | An address with a device in front, or one sent with `selector: "exact"`, wasn't a whole thread id. |
 | `not_this_machine` | `not_found` | The address names a thread of another machine. |
-| `no_turn` | `not_found` | `thread_retract` named a turn the thread doesn't have. |
+| `no_turn` | `not_found` | `thread_retract` or `thread_interrupt` named a turn the thread doesn't have. |
 | `workspace_scope` | `scope_denied` | The thread belongs to another workspace. `details.workspace` names it. |
+| `bearer_required`, `serve_token_required` | `scope_denied` | The HTTP face got a request without its bearer token, or was asked to serve off the loopback without `OMO_HARNESS_SERVE_TOKEN`. |
+| `receipt_unscoped` | `scope_denied` | A forwarded receipt names no thread to authorize in this workspace. |
+| `arguments_differ`, `key_in_use`, `other_thread`, `receipt_missing`, `key_owned_twice` | `idempotency_conflict` | See the code table above. Only `key_in_use` is worth retrying as is, once the first call has returned. |
 | `device_ambiguous` | `ambiguous_target` | A device name matched several machines. `details.candidates` lists them. |
 | `device_unresolved`, `identity_unknown` | `device_unavailable` | omo's account relay couldn't resolve the device, or the machine didn't say which relay device it is. |
 | `no_transport` | `unsupported` | Neither `hc` nor `ssh` is there to reach another machine. |
@@ -148,7 +151,8 @@ A read whose answer was lost on the pipe route is sent once more on a fresh pipe
 | `surface_missing` | `driver_changed` | The driver no longer has the surface the thread was created on. |
 | `close_declined` | `harness_unavailable` | omo didn't close the session of an `omo` thread. |
 | `fork_indeterminate` | `idempotency_conflict`, `device_unavailable` | A fork was asked for and its outcome is unknown. Don't fork again. |
-| `device_skill_outdated` | `unsupported` | A link call for a thread op carried no `selector`, as an older caller's wouldn't. |
+| `device_skill_outdated` | `unsupported` | The far skill speaks another thread protocol than the caller, on the per-call route. Update the skill on both machines. |
+| `missing_field` | `invalid_arguments` | A link call for a thread op carried no `selector`. `details.field` names it. |
 | `caller_outdated` | `invalid_arguments` | A link call for an op that needs `env_given` carried none. |
 
 A surface row has reason words of its own. In `details.surfaces` and in `harnesses()`, a surface that can't run names why, with words such as `not_located` and `not_requested`, or one of the `..._unsupported` reasons above.
@@ -204,7 +208,7 @@ sequenceDiagram
 
 ## Errors on the pipe frames
 
-The pipe route speaks JSON-RPC 2.0, one object per line. Its frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+The pipe route speaks JSON-RPC 2.0, one object per line. Its frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/frames.ts).
 
 A call's refusal travels inside a normal `result`, as the call's own `{ kind: "error", error }` answer. A JSON-RPC `error` reply is used only when the request itself failed on the host.
 
@@ -269,7 +273,7 @@ sequenceDiagram
 
 ## Errors at the agent wire
 
-An agent attached over FAP doesn't send error codes. It reports trouble in frames, which the host turns into turn results. The frames are defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts) and read in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts).
+An agent attached over FAP doesn't send error codes. It reports trouble in frames, which the host turns into turn results. The frames are defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-spec.ts) and read in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-frames.ts).
 
 ### Rejected prompt
 
@@ -349,7 +353,7 @@ A host from before the handshake answers `hello` with `unsupported` and `next_ac
 
 ## Worked example
 
-This example follows section 2 of [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md). It creates a thread on another machine and handles a refusal the way the error answer is meant to be used.
+This example follows section 2 of [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/fap.md). It creates a thread on another machine and handles a refusal the way the error answer is meant to be used.
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
@@ -374,7 +378,7 @@ if (made.kind === "error") {
 const read = await far.thread_read({ thread: made.thread.thread, wait_ms: 120_000 })
 ```
 
-If the pipe ended after the create went out, the answer looks like this. The `next_action` text comes from `recoveryAction` in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts).
+If the pipe ended after the create went out, the answer looks like this. The `next_action` text comes from `recoveryAction` in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/core/result.ts).
 
 ```json
 {

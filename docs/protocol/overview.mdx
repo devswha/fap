@@ -63,9 +63,9 @@ sequenceDiagram
 
 | Wire | Between | Carries | Defined in |
 |---|---|---|---|
-| Call surface | Caller and host | Calls such as `thread_create`, each answered `{ kind: "ok" }` or `{ kind: "error" }` | [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts) |
-| Agent wire | Host and one agent process | One JSON frame per line on the agent's stdin and stdout | [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts) |
-| Link | A caller on one machine and the host on another | JSON-RPC 2.0, one object per line | [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts) |
+| Call surface | Caller and host | Calls such as `thread_create`, each answered `{ kind: "ok" }` or `{ kind: "error" }` | [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/core/result.ts) |
+| Agent wire | Host and one agent process | One JSON frame per line on the agent's stdin and stdout | [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-spec.ts) |
+| Link | A caller on one machine and the host on another | JSON-RPC 2.0, one object per line | [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/frames.ts) |
 
 ## Call surface shapes
 
@@ -178,7 +178,7 @@ Before any frame, the launch environment tells the agent what the turn runs with
 
 `queued` means the agent accepted the prompt but is still finishing other work. The host reads it exactly like `active`: it has already sent the prompt, so every frame that follows belongs to that prompt's turn, up to the next `turn_ended`.
 
-Agent frames carry no turn id. The host sends a prompt only after the turn before it has ended, and it reads every frame as part of the newest prompt's turn. So an agent writes nothing after `turn_ended` until its next `prompt`. A frame that arrives late becomes part of the next turn, and a late `turn_ended` ends it.
+A turn's frames are the ones the agent writes after acking its prompt, up to that turn's `turn_ended`. The host drops a frame that arrives before the ack or after the turn has ended, so a late frame of one turn never joins or ends the next. Any agent frame may carry `turn_id`, the id from the prompt it belongs to, and the host drops a frame whose `turn_id` names another turn. An agent that can write after `turn_ended`, such as one whose background tool finishes late, should tag its frames this way.
 
 Any prompt status other than `active` or `queued` counts as a rejection. Any steer status other than `applied` counts as `not_applied`.
 
@@ -436,7 +436,7 @@ The agent wire is forgiving. A stdout line that isn't JSON is ignored, a frame w
 
 The link is strict. Its caller sends `hello` with `versions: [1]` and the host answers `link: 1`.
 
-The reference host answers the one version it speaks and doesn't read the caller's list. The caller compares: when the host's `link` isn't a version the caller speaks, the caller refuses the call itself with `unsupported` and reason `link_version`, and sends nothing more. Update omo-harness on both machines.
+A host that speaks none of the listed versions answers `hello` with error code 3 and its own versions in `data.versions`, dispatches nothing more on that pipe and ends it. The caller compares too: when the host's `link` isn't a version the caller speaks, the caller refuses the call itself. Either way the call answers `unsupported` with reason `link_version`. Update omo-harness on both machines.
 
 A link line with an unknown key, an unknown method, or one that isn't JSON-RPC 2.0 is no frame. The host closes the pipe without dispatching it, and does the same for a non-increasing id, a frame before `hello`, or a second `hello`.
 
@@ -448,16 +448,16 @@ A host from before the pipe route has no `link serve`. The caller records `old_s
 
 ## Worked example
 
-This example runs a FAP agent end to end. The agent is a spec plus a program that speaks the wire, as the test stand-in [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts) does in one file.
+This example runs a FAP agent end to end. The agent is a spec plus a program that speaks the wire, as the test stand-in [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/tests/support/fake-fap.ts) does in one file.
 
-First, the spec goes in `~/.config/omo-harness/drivers/my-agent.json`. Its shape is checked by `specProblem` in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
+First, the spec goes in `~/.config/omo-harness/drivers/my-agent.json`. Its shape is checked by `specProblem` in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-spec.ts).
 
 ```json
 { "fap": 1, "id": "my-agent", "label": "My agent", "wire": "fap",
   "command": ["my-agent", "--fap"], "steer": true, "resume": true, "usage": "tokens" }
 ```
 
-Then a caller creates a thread and waits for the turn, using the SDK the way [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md) shows.
+Then a caller creates a thread and waits for the turn, using the SDK the way [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/fap.md) shows.
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
@@ -480,7 +480,7 @@ On the agent's stdin and stdout the turn reads like this. Lines starting `>` are
 < {"type":"turn_ended","status":"success"}
 ```
 
-The host folds these frames with `reduce` and `outcomeOf` in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts). With no `response` on `turn_ended`, the answer is the joined `assistant` text, `pong`.
+The host folds these frames with `reduce` and `outcomeOf` in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-frames.ts). With no `response` on `turn_ended`, the answer is the joined `assistant` text, `pong`.
 
 `usage` becomes `total_tokens: 121`, and `read.turn` shows `status: "success"`, `response: "pong"` and the usage. A second `thread_send` starts a process with `FAP_SESSION=sess-42`, and `thread_close` leaves no process behind.
 
