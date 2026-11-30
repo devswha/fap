@@ -1,0 +1,26 @@
+---
+title: "Errors"
+description: "Error codes and what to do about them"
+---
+
+An error answer is `{ kind: "error", error: { code, message, next_action?, details? } }`. Act on `next_action`: it names the call that fixes the problem.
+
+| Code | Meaning |
+|---|---|
+| `invalid_arguments` | the input failed its schema |
+| `not_found` | no such thread, agent or device |
+| `ambiguous_target` | a prefix or name matched more than one thread |
+| `scope_denied` | the link's access level doesn't allow this op |
+| `alias_taken`, `name_conflict` | the name is in use by a live thread |
+| `model_not_found`, `model_ambiguous` | the model id didn't resolve to one model |
+| `thinking_level_unsupported` | the agent doesn't offer that reasoning level |
+| `message_too_large` | the message exceeds the limit |
+| `cursor_stale` | the event cursor is gone, replay instead |
+| `idempotency_conflict` | same key, different arguments |
+| `unsupported` | the agent can't do this (steer, fork, ...) |
+| `closed` | the thread is closed |
+| `harness_unavailable` | the agent isn't installed or failed to start |
+| `device_unavailable` | the machine didn't answer; the thread is kept |
+| `expected_turn_mismatch` | another turn came first |
+| `driver_changed` | the spec or driver file changed since the thread was created |
+| `writes_held` | writes are paused on this host |

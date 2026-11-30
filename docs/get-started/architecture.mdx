@@ -1,0 +1,47 @@
+---
+title: "Architecture"
+description: "Callers to the north, agents to the south, other machines across a link"
+---
+
+FAP splits the problem into three faces and gives each face exactly one contract.
+
+```mermaid
+flowchart TB
+  subgraph N["North: callers"]
+    direction LR
+    sdk["SDK (first)"] --> cli["CLI"]
+    sdk --> mcp["MCP server"]
+    sdk --> tt["thread tools"]
+    sdk --> acpface["ACP agent face (planned)"]
+  end
+  subgraph C["FAP core"]
+    direction LR
+    store["thread store"] --- log["event log (seq)"] --- run["runners"] --- q["request queue"]
+  end
+  subgraph S["South: agents"]
+    direction LR
+    fap["wire fap"] --- term["wire terminal"] --- acp["wire acp (planned)"] --- drv["TypeScript driver"]
+  end
+  N --> C --> S
+  C <-. "link" .-> X["FAP host elsewhere"]
+```
+
+## North: the SDK comes first
+
+One operation is one definition in a registry: its name, input schema, access level, retry class and the function that runs it ([`scripts/src/ops/define.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/ops/define.ts)). The SDK exposes those definitions as they are. The CLI, the MCP server and the thread tools are thin faces that call the SDK, so a feature the SDK lacks doesn't exist on any face.
+
+## South: four ways to attach an agent
+
+| Wire | Use it when | Status |
+|---|---|---|
+| `fap` | the agent can speak the agent wire itself | built |
+| `terminal` | the agent only has a terminal UI | built, text only |
+| TypeScript driver | you need full control of a vendor CLI or SDK | built |
+| `acp` | the agent already speaks ACP | planned |
+
+## East-west: the link
+
+Every SDK call crosses a link, a call on the same machine included. A link is four functions (`hello`, `call`, `subscribe`, `close`), and the route under it is swappable: in-process, one remote command per call, or one long-lived JSON-RPC pipe. Because local calls take the same path, a caller can't tell a thread here from one on a build box. See [Other machines](/protocol/link).
+
+<Note>**Planned.** A relay route that reaches a machine through an account relay. The link already keeps the rules a relay needs, so adding one is one more route provider.</Note>
+

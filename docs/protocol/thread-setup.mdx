@@ -1,0 +1,35 @@
+---
+title: "Thread setup"
+description: "Creating, naming and closing threads"
+---
+
+## Creating a thread
+
+```js
+const made = await fap.thread_create({
+  harness: "claude",          // an id from harnesses()
+  prompt: "Fix the failing test in src/date.ts",
+  name: "fix-date",
+  cwd: "/work/repo",
+  model: "default",
+  reasoning: "medium",
+  permission_preset: "accept-edits",
+  idempotency_key: "fix-date-1",
+})
+```
+
+Without `prompt` the thread waits for its first `thread_send`. With one, the first turn starts at once and the answer carries a receipt (see [Receipts](/protocol/receipts)).
+
+Useful fields beyond the basics: `fork_from` starts from another thread's conversation, `json_schema` asks for structured output, `add_dirs` and `skills` widen what the agent can see, and `idempotency_key` makes a retried create answer the first result instead of starting a second thread. The full list is in the [schema](/protocol/schema#thread_create).
+
+## Discovering agents and models
+
+`harnesses()` lists what this machine can run, with `available`, `binary`, `version` and `capabilities`. Files that failed to load appear under `rejected` with a reason. `models({ harness })` lists one agent's models.
+
+## Naming and addressing
+
+A thread without a `name` is called `<agent>-<last 8 of id>`. Rename with `thread_rename`. A bare selector accepts a unique prefix or name; `<device>/<thread>` requires the whole id.
+
+## Closing
+
+`thread_close({ thread })` stops the agent process and leaves no child behind. `graceful` lets a running turn finish first, and `force` doesn't wait.

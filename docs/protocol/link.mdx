@@ -1,0 +1,58 @@
+---
+title: "Other machines"
+description: "The link and its routes"
+---
+
+A caller reaches another machine with `device(name)`, which returns the same calls run there. Its threads are then addressed as `<device>/<thread>`.
+
+```js
+const far = fap.device("build-box")
+const made = await far.thread_create({ harness: "codex", prompt: "Run the full suite" })
+```
+
+## A link is four functions
+
+```ts
+type Link = {
+  hello(): Promise<Hello>
+  call(op: string, params: Json, limits?: { signal?: AbortSignal }): Promise<Result<Json>>
+  subscribe(params: { thread: string; from_seq?: number; replay?: boolean; until_idle?: boolean }): AsyncIterable<Delivered>
+  close(): Promise<void>
+}
+```
+
+Source: [`scripts/src/link/link.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/link.ts).
+
+## Routes
+
+| Route | Reaches | Carries a call as |
+|---|---|---|
+| local | this machine | a function call in this process |
+| per-call | another machine over ssh or a terminal multiplexer | one remote command per call, JSON on stdin and stdout |
+| pipe | another machine over ssh, a configured command, or a provider passed to `connect({ pipes })` | one long-lived JSON-RPC pipe per caller and machine |
+
+The route is chosen per caller before its first call to a machine and held for ten minutes. Every route answers the same; conformance clause L22 runs one call sequence on all three and compares the answers.
+
+## Pipe frames
+
+JSON-RPC 2.0, one object per line.
+
+| Frame | Sent by | Params | Answer |
+|---|---|---|---|
+| `hello` | caller | `{ versions: [1] }` | the `hello` answer |
+| `call` | caller | `{ op, params, env_given?, env?, selector? }` | the call's own answer |
+| `subscribe` | caller | `{ thread, from_seq?, from_turn?, replay?, until_idle? }` | `{ sub }` |
+| `close` | caller | `{}` | `{}` |
+| `credit` | caller, notification | `{ sub, n }` | |
+| `cancel` | caller, notification | `{ id }` | |
+| `event` | host, notification | `{ sub, event }` | |
+| `end` | host, notification | `{ sub, error? }` | |
+
+Flow control is credit based: the caller opens a subscription with 64 credits and tops up at 32, so a slow reader only holds back its own stream. A subscription whose pipe dies redials from the next `seq`, so no event comes twice and none is skipped.
+
+## When a call fails
+
+A failed remote call says whether it can have run. `device_unavailable` carries a phase: `not_reached` means nothing happened, so it's safe to retry; an unknown outcome means read the target back before sending again.
+
+<Note>**Planned.** A relay route through an account relay, and a WebSocket route. Both slot in as route providers without changing calls, events or callers.</Note>
+

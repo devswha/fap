@@ -1,0 +1,45 @@
+---
+title: "Overview"
+description: "How callers, the host and agents talk"
+---
+
+FAP has two wires. The **call surface** sits between a caller and a host. The **agent wire** sits between the host and one agent process. A third, the **link**, carries the call surface between hosts.
+
+```mermaid
+sequenceDiagram
+  participant C as Caller
+  participant H as FAP host
+  participant A as Agent process
+  C->>H: thread_create({ harness, prompt })
+  H-->>C: { kind: "ok", thread, prompt: receipt }
+  H->>A: start process
+  H->>A: { type: "hello", id: "h1", fap: 1 }
+  A-->>H: { type: "ready", id: "h1" }
+  H->>A: { type: "prompt", id: "p1", turn_id: "t0001", message }
+  A-->>H: { type: "ack", id: "p1", status: "active" }
+  A-->>H: assistant / thinking / tool_start / tool_end / usage
+  A-->>H: { type: "turn_ended", status: "success" }
+  H-->>C: receipt fires, result.json written
+  C->>H: thread_read({ thread })
+```
+
+## Message shapes
+
+On the call surface every answer is one of two shapes, and nothing throws:
+
+```json
+{ "kind": "ok", "thread": { "thread": "01a2...", "name": "echo-1b2c3d4e" } }
+{ "kind": "error", "error": { "code": "not_found", "message": "...", "next_action": "thread_list()" } }
+```
+
+On the agent wire each line of stdout is one JSON frame with a `type`. Lines that aren't JSON are ignored, and diagnostics go to stderr.
+
+## Lifecycles
+
+- **Thread.** Created by `thread_create`, lives until `thread_close`. Addressed by id, unique id prefix, name, or `<device>/<whole-id>`.
+- **Turn.** One prompt and everything until its `turn_ended`. Each turn has an id (`t0001`, `t0002`, ...) and writes one `result.json`.
+- **Agent process.** Serves one thread while turns keep coming. It's stopped when the queue is empty and started again for the next turn, resuming through the `session` frame.
+
+## Pages in this section
+
+[Initialization](/protocol/initialization), [Thread setup](/protocol/thread-setup), [Prompt turn](/protocol/prompt-turn), [Events](/protocol/events), [Tool calls](/protocol/tool-calls), [Steering and interrupts](/protocol/steering), [Receipts and watching](/protocol/receipts), [Other machines](/protocol/link), [Errors](/protocol/errors), [Schema](/protocol/schema).

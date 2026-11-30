@@ -1,0 +1,34 @@
+---
+title: "Events"
+description: "What an agent reports while it works"
+---
+
+An agent reports progress with these frames. The host appends each one to the thread's event log with an increasing `seq`.
+
+| Frame | Fields | Meaning |
+|---|---|---|
+| `assistant` | `text` | answer text, appended in order; stored in the event log as type `text` |
+| `thinking` | `text` | reasoning the agent chose to show |
+| `notice` | `text` | a status line for humans |
+| `tool_start` | `id`, `name`, `input` | a tool call began |
+| `tool_end` | `id`, `output`, `failed` | it ended; a failed one counts in the turn's `failures` |
+| `usage` | `input_tokens`, `output_tokens`, `cache_read_tokens`, `thinking_tokens`, `cost_usd` | token and cost accounting |
+| `session` | `id`, `file` | where to resume this conversation next time |
+| `turn_ended` | `status`, `response?`, `error?` | the last frame of the turn |
+
+## Reading events
+
+```js
+for await (const ev of fap.events({ thread: "fix-date", replay: true, until_idle: true })) {
+  console.log(ev.seq, ev.type)
+}
+```
+
+`replay` starts from the beginning, `from_seq` resumes after a known point, and `until_idle` ends the iterator at `idle`.
+
+## Content
+
+Today every event carries plain text or JSON. Images, audio, resource links and embedded files are not part of v1.
+
+<Note>**Planned.** An event vocabulary modeled on ACP v2: entities keyed by type and id, upserts where a missing field stays as it was and null deletes, and chunks that append. Requests (permission, question, sign-in) and hooks become events with an answer call. Agents declare a capability profile: text-only, structured or acp. A screen-scraping bridge must not invent entities it didn't see.</Note>
+

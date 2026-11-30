@@ -1,0 +1,35 @@
+---
+title: "Initialization"
+description: "The hello handshake on both wires"
+---
+
+## Agent wire
+
+The host starts the agent process with these environment variables:
+
+| Variable | Meaning |
+|---|---|
+| `FAP_VERSION` | always `1` |
+| `FAP_THREAD` | the thread id |
+| `FAP_MODEL` | the requested model, or `default` |
+| `FAP_PRESET` | permission preset: `full-access`, `auto`, `accept-edits` or `read-only` |
+| `FAP_REASONING` | reasoning level, when one was asked for |
+| `FAP_SESSION`, `FAP_SESSION_FILE` | present when the process should resume a stored conversation |
+
+Then it sends `hello` before any other frame. The agent answers `ready` with the same id once it can take a prompt:
+
+```json
+{ "type": "hello", "id": "h1", "fap": 1 }
+{ "type": "ready", "id": "h1" }
+```
+
+## Link
+
+A link opens with its own `hello`. The answer names the link version, the ops the host supports, the access ceiling and a stable host id, so a caller can check what a far host knows before calling it:
+
+```json
+{ "link": 1, "ops": ["thread_create", "thread_send", "..."], "access": "full",
+  "preset_ceiling": "full-access", "host_id": "..." }
+```
+
+Source: [`scripts/src/ops/catalog.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/ops/catalog.ts).

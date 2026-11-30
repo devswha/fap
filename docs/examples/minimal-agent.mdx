@@ -1,0 +1,72 @@
+---
+title: "A minimal agent"
+description: "A complete FAP agent in one file"
+---
+
+The reference repo tests its generic FAP driver against an agent written the way a third party would write one: it imports nothing from the host and speaks only the wire. Below is its core, trimmed of the conformance-kit hooks. Full file: [`scripts/tests/support/fake-fap.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts).
+
+```ts
+#!/usr/bin/env bun
+const emit = (frame: object): void => {
+  process.stdout.write(`${JSON.stringify(frame)}\n`)
+}
+const session = process.env["FAP_SESSION"] ?? crypto.randomUUID()
+
+type Turn = { readonly steers: string[]; readonly abort: () => void; aborted: boolean }
+let active: Turn | undefined
+
+const run = async (id: string, message: string): Promise<void> => {
+  const { promise, resolve } = Promise.withResolvers<void>()
+  const turn: Turn = { steers: [], abort: resolve, aborted: false }
+  active = turn
+  emit({ type: "ack", id, status: "active" })
+  emit({ type: "session", id: session })
+  // ... do the work, resolve() when done ...
+  active = undefined
+  if (turn.aborted) {
+    emit({ type: "turn_ended", status: "interrupted" })
+    return
+  }
+  const text = `fap: ${message}${turn.steers.map((s) => ` steer: ${s}`).join("")}`
+  emit({ type: "assistant", text })
+  emit({ type: "turn_ended", status: "success", response: text })
+}
+
+for await (const line of console) {
+  if (line.trim() === "") continue
+  const frame = JSON.parse(line)
+  switch (frame.type) {
+    case "hello":
+      emit({ type: "ready", id: frame.id })
+      break
+    case "prompt":
+      void run(frame.id, frame.message)
+      break
+    case "steer": {
+      const applied = active !== undefined
+      if (applied) active.steers.push(frame.message)
+      emit({ type: "ack", id: frame.id, status: applied ? "applied" : "not_applied" })
+      break
+    }
+    case "abort":
+      if (active) { active.aborted = true; active.abort() }
+      break
+    default:
+      emit({ type: "notice", text: `unknown frame ${line}` })
+  }
+}
+```
+
+Things to notice:
+
+- stdout carries frames only. Logging goes to stderr.
+- The `session` frame is what lets the next process resume this conversation through `FAP_SESSION`.
+- Unknown frames get a `notice`, never a crash, so a newer host can talk to an older agent.
+
+## Check it
+
+```sh
+bun ~/.agents/skills/omo-harness/scripts/conformance.ts --driver my-agent.json --binary my-agent.ts
+```
+
+The kit prints one line per clause (`pass`, `fail` or `not_claimed`) and exits 1 on any failure.

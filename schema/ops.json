@@ -1,0 +1,718 @@
+{
+  "$comment": "Generated from sisyphuslabs/omo-harness-skill@719e952 scripts/src/ops",
+  "version": 1,
+  "ops": [
+    {
+      "name": "thread_create",
+      "access": "operate",
+      "retry": "write",
+      "internal": false,
+      "carries": "both",
+      "description": "Create a thread.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "harness": {
+            "type": "string",
+            "description": "A harness id, as harnesses lists them."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "First message; without it the thread waits."
+          },
+          "name": {
+            "type": "string",
+            "description": "Unique among live threads."
+          },
+          "alias": {
+            "type": "string",
+            "description": "A second name, unique among live threads."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "A folder there. Default: the workspace."
+          },
+          "model": {
+            "type": "string",
+            "description": "A model id, as models lists them."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "A repeat with this key answers the first."
+          },
+          "fork_from": {
+            "type": "string",
+            "description": "A thread of the harness to continue a copy of."
+          },
+          "surface": {
+            "type": "string",
+            "description": "A surface id. Default: the first usable."
+          },
+          "reasoning": {
+            "type": "string",
+            "enum": [
+              "off",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "description": "Default: the harness's."
+          },
+          "permission_preset": {
+            "type": "string",
+            "enum": [
+              "full-access",
+              "auto",
+              "accept-edits",
+              "read-only"
+            ],
+            "description": "Default: full-access."
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Skills the first turn activates."
+          },
+          "add_dirs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Extra folders, against cwd."
+          },
+          "extra_args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Appended to the harness argv."
+          },
+          "handover": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "all",
+                  "none"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "include": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "exclude": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "roots": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            ],
+            "description": "The skills handed over. Default: all."
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "dirs": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "default": []
+                  }
+                }
+              }
+            ],
+            "description": "The memory folders named. Default: auto."
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "none"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "thread": {
+                    "type": "string",
+                    "description": "The parent session's id."
+                  },
+                  "session_file": {
+                    "type": "string"
+                  },
+                  "origin": {
+                    "type": "string",
+                    "description": "The machine the parent runs on."
+                  }
+                },
+                "required": [
+                  "thread"
+                ]
+              }
+            ],
+            "description": "The session the child reads. Default: auto, the calling one."
+          },
+          "origin": {
+            "type": "object",
+            "description": "Who creates the thread."
+          },
+          "json_schema": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "What each answer satisfies."
+          },
+          "writes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "PR refs, branches or files no other live thread may write."
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Unique among the thread's checks."
+                },
+                "command": {
+                  "type": "string",
+                  "description": "Run with /bin/sh -c."
+                },
+                "cwd": {
+                  "type": "string",
+                  "description": "Against the thread's cwd. Default: it."
+                },
+                "inputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Files, folders or globs hashed before."
+                },
+                "artifacts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Files, folders or globs hashed after."
+                },
+                "timeout_ms": {
+                  "type": "integer",
+                  "description": "Default 600000, at most 3600000."
+                }
+              },
+              "required": [
+                "id",
+                "command"
+              ]
+            },
+            "description": "Commands the runner runs after every turn; receipts in turn.checks."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "thread_send",
+      "access": "operate",
+      "retry": "write",
+      "internal": false,
+      "carries": "both",
+      "description": "Send a message to a thread.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "type": "string",
+            "description": "Id, name, alias, or <device>/<whole id>."
+          },
+          "all_scope": {
+            "type": "boolean",
+            "description": "Reach every workspace's threads."
+          },
+          "message": {
+            "type": "string",
+            "description": "The prompt of a turn."
+          },
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "steer",
+              "follow_up"
+            ],
+            "description": "Default: auto."
+          },
+          "expected_turn_id": {
+            "type": "string",
+            "description": "The running turn the message is for."
+          },
+          "summary": {
+            "type": "string",
+            "description": "A short label the turn is shown with."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "A repeat with this key answers the first."
+          }
+        },
+        "required": [
+          "thread",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "thread_interrupt",
+      "access": "operate",
+      "retry": "write",
+      "internal": false,
+      "carries": "both",
+      "description": "Interrupt a thread's active turn.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "type": "string",
+            "description": "Id, name, alias, or <device>/<whole id>."
+          },
+          "all_scope": {
+            "type": "boolean",
+            "description": "Reach every workspace's threads."
+          },
+          "turn_id": {
+            "type": "string",
+            "description": "Stop only this turn, if it is running."
+          }
+        },
+        "required": [
+          "thread"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "thread_retract",
+      "access": "operate",
+      "retry": "write",
+      "internal": false,
+      "carries": "neither",
+      "description": "Withdraw a queued message before its turn starts.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "type": "string",
+            "description": "Id, name, alias, or <device>/<whole id>."
+          },
+          "all_scope": {
+            "type": "boolean",
+            "description": "Reach every workspace's threads."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "A repeat with this key answers the first."
+          },
+          "turn_id": {
+            "type": "string",
+            "description": "The queued turn to withdraw, as thread_send answered it."
+          }
+        },
+        "required": [
+          "thread",
+          "turn_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "thread_set_model",
+      "access": "operate",
+      "retry": "write",
+      "internal": false,
+      "carries": "env",
+      "description": "Change a thread's model.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "type": "string",
+            "description": "Id, name, alias, or <device>/<whole id>."
+          },
+          "all_scope": {
+            "type": "boolean",
+            "description": "Reach every workspace's threads."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "A repeat with this key answers the first."
+          },
+          "model": {
+            "type": "string",
+            "description": "A model id, as models lists them."
+          },
+          "provider": {
+            "type": "string",
+            "description": "Joins the model as provider/model."
+          }
+        },
+        "required": [
+          "thread",
+          "model"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "thread_set_reasoning",
+      "access": "operate",
+      "retry": "write",
+      "internal": false,
+      "carries": "env",
+      "description": "Change a thread's reasoning level.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "type": "string",
+            "description": "Id, name, alias, or <device>/<whole id>."
+          },
+          "all_scope": {
+            "type": "boolean",
+            "description": "Reach every workspace's threads."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "A repeat with this key answers the first."
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "off",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "description": "A reasoning level the harness lists."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "session",
+              "turn"
+            ],
+            "description": "Only session is honored."
+          }
+        },
+        "required": [
+          "thread",
+          "level"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "thread_close",
+      "access": "operate",
+      "retry": "write",
+      "internal": false,
+      "carries": "env",
+      "description": "Close a thread.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "type": "string",
+            "description": "Id, name, alias, or <device>/<whole id>."
+          },
+          "all_scope": {
+            "type": "boolean",
+            "description": "Reach every workspace's threads."
+          },
+          "force": {
+            "type": "boolean",
+            "description": "Stop the running turn and drop queued ones."
+          },
+          "graceful": {
+            "type": "boolean",
+            "description": "Wait for the running turn to end."
+          },
+          "wait_ms": {
+            "type": "number",
+            "description": "Wait for the running turn first; at most 600000."
+          }
+        },
+        "required": [
+          "thread"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "thread_list",
+      "access": "read",
+      "retry": "read",
+      "internal": false,
+      "carries": "neither",
+      "description": "List threads in scope.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "all_scope": {
+            "type": "boolean",
+            "description": "Reach every workspace's threads."
+          },
+          "state": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "running",
+                "idle",
+                "archived"
+              ]
+            },
+            "description": "Default: running and idle."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "thread_read",
+      "access": "read",
+      "retry": "read",
+      "internal": false,
+      "carries": "neither",
+      "description": "Read a thread.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "type": "string",
+            "description": "Id, name, alias, or <device>/<whole id>."
+          },
+          "all_scope": {
+            "type": "boolean",
+            "description": "Reach every workspace's threads."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "An earlier read's next_cursor: older items."
+          },
+          "max_bytes": {
+            "type": "number",
+            "description": "Default 131072, at most 1048576."
+          },
+          "wait_ms": {
+            "type": "number",
+            "description": "Wait for the running turn first; at most 600000."
+          }
+        },
+        "required": [
+          "thread"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "thread_rename",
+      "access": "operate",
+      "retry": "write",
+      "internal": false,
+      "carries": "neither",
+      "description": "Change a thread's name or alias.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "type": "string",
+            "description": "Id, name, alias, or <device>/<whole id>."
+          },
+          "all_scope": {
+            "type": "boolean",
+            "description": "Reach every workspace's threads."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "A repeat with this key answers the first."
+          },
+          "name": {
+            "type": "string",
+            "description": "Unique among live threads."
+          },
+          "alias": {
+            "type": "string",
+            "description": "A second name, unique among live threads."
+          }
+        },
+        "required": [
+          "thread"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "harnesses",
+      "access": "read",
+      "retry": "read",
+      "internal": false,
+      "carries": "both",
+      "description": "List harnesses and available surfaces.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "boolean",
+            "description": "Add each row's sign-in state."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "models",
+      "access": "read",
+      "retry": "read",
+      "internal": false,
+      "carries": "both",
+      "description": "List a harness's models.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "harness": {
+            "type": "string",
+            "description": "A harness id, as harnesses lists them."
+          },
+          "refresh": {
+            "type": "boolean",
+            "description": "Ask the harness again, past the cache."
+          }
+        },
+        "required": [
+          "harness"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "fleet",
+      "access": "read",
+      "retry": "read",
+      "internal": false,
+      "carries": "neither",
+      "description": "Read a fleet snapshot.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "machines": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "all",
+                  "local"
+                ]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ],
+            "description": "all, local, or machine names. Default: all."
+          },
+          "include_archived": {
+            "type": "boolean",
+            "description": "Also list archived threads."
+          },
+          "timeout_ms": {
+            "type": "number",
+            "description": "Per machine. Default 20000."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "devices",
+      "access": "read",
+      "retry": "read",
+      "internal": false,
+      "carries": "neither",
+      "description": "List the devices available for threads.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "install",
+      "access": "full",
+      "retry": "write",
+      "internal": false,
+      "carries": "neither",
+      "description": "Install the skill on a device.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "What to check out. Default: origin/main."
+          },
+          "shipped": {
+            "type": "string",
+            "description": "The whole commit id bundle carries; install checks out exactly it."
+          },
+          "bundle": {
+            "type": "string",
+            "description": "A base64 git bundle of shipped, for a machine whose git cannot reach GitHub."
+          }
+        }
+      }
+    }
+  ]
+}

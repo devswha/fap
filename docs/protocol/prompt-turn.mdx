@@ -1,0 +1,49 @@
+---
+title: "Prompt turn"
+description: "One prompt, its events, and its ending"
+---
+
+A turn starts with a prompt and ends with exactly one `turn_ended`.
+
+```mermaid
+sequenceDiagram
+  participant H as Host
+  participant A as Agent
+  H->>A: prompt { id: "p1", turn_id: "t0002", message }
+  alt idle
+    A-->>H: ack { id: "p1", status: "active" }
+  else busy
+    A-->>H: ack { id: "p1", status: "queued" }
+  else cannot take it
+    A-->>H: ack { id: "p1", status: "rejected", reason }
+  end
+  A-->>H: thinking, assistant, tool_start, tool_end, usage
+  A-->>H: session { id, file }
+  A-->>H: turn_ended { status, response?, error? }
+```
+
+## Sending a turn
+
+```js
+await fap.thread_send({ thread: "fix-date", message: "Also add a regression test", delivery: "auto" })
+```
+
+`delivery` is `auto`, `follow_up` (queue after the current turn) or `steer` (inject into the running turn, see [Steering](/protocol/steering)). `expected_turn_id` refuses the send with `expected_turn_mismatch` if another turn slipped in first.
+
+## Ending a turn
+
+The last frame of every turn is:
+
+```json
+{ "type": "turn_ended", "status": "success", "response": "Done. Test added in src/date.test.ts." }
+```
+
+`status` is `success`, `error` or `interrupted`. When `response` is missing, the answer is the turn's `assistant` texts joined in order.
+
+## The first message
+
+The first message of a conversation carries one context paragraph from the caller ahead of the caller's text: which thread started the agent and where to look when the brief leaves something out. An agent that wants only the caller's words reads after the first blank line.
+
+## Structured output
+
+When a caller passes `json_schema`, an agent that supports it natively gets it natively. Otherwise the schema goes into the message and the last JSON block of the answer is the result.

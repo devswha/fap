@@ -1,0 +1,39 @@
+---
+title: "Calling from code"
+description: "Run, wait, steer and close a thread"
+---
+
+```js
+const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
+const fap = connect()
+
+const made = await fap.thread_create({
+  harness: "claude",
+  name: "refactor-dates",
+  prompt: "Move the date helpers into src/date/ and keep the exports stable.",
+  permission_preset: "accept-edits",
+  idempotency_key: "refactor-dates-1",
+})
+if (made.kind === "error") throw new Error(`${made.error.code}: ${made.error.next_action}`)
+
+// Wait on the receipt, not a sleep loop.
+const read = await fap.thread_read({ thread: "refactor-dates", wait_ms: 600_000 })
+console.log(read.turn.status, read.turn.response)
+
+// Next turn, then a correction while it runs.
+await fap.thread_send({ thread: "refactor-dates", message: "Now update the imports." })
+await fap.thread_send({ thread: "refactor-dates", message: "Skip the generated files.", delivery: "steer" })
+
+for await (const ev of fap.events({ thread: "refactor-dates", until_idle: true })) {
+  if (ev.type === "tool_end" && ev.failed) console.warn("tool failed", ev.id)
+}
+
+await fap.thread_close({ thread: "refactor-dates" })
+```
+
+The same thing from a shell:
+
+```sh
+echo '{"harness":"claude","prompt":"Summarize README.md"}' |
+  bun ~/.agents/skills/omo-harness/scripts/cli.ts call thread_create
+```

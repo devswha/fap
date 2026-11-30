@@ -1,0 +1,21 @@
+---
+title: "Another machine"
+description: "Run a thread on a build box"
+---
+
+```js
+const fap = connect()
+const box = fap.device("build-box")
+
+const made = await box.thread_create({ harness: "codex", prompt: "Run the full test suite and report failures" })
+// made.prompt.watch_command follows the turn from this machine
+// made.prompt.remote_result_path names result.json on the build box
+
+const read = await fap.thread_read({ thread: `build-box/${made.thread.thread}`, wait_ms: 1_800_000 })
+```
+
+`devices()` lists the machines this host can reach. A call that fails with `device_unavailable` keeps the thread and says when the machine last answered; check its phase before retrying a write.
+
+## Your own transport
+
+Pass a provider to `connect({ pipes })` and the link uses it for the pipe route. A provider is `{ name, private, open }`, where `open` returns a duplex byte stream to `cli.ts link serve` on the far side. The reference tests run the full link kit through such a provider: [`scripts/tests/link-provider.test.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/link-provider.test.ts).

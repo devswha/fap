@@ -1,0 +1,28 @@
+---
+title: "Roadmap"
+description: "What is built and what is planned"
+---
+
+| Area | Status |
+|---|---|
+| Thread calls, receipts, idempotency | built |
+| Agent wire `fap: 1` (hello, prompt, steer, abort, 8 event frames) | built |
+| Terminal-UI agents through a bridge | built, text only |
+| Driver contract with conformance clauses C01 to C20 | built |
+| Link: local, per-call and pipe routes, clauses L01 to L36 | built |
+| ACP coverage table with CI on blank stable rows | built |
+| Event vocabulary modeled on ACP v2 (entities, upserts, chunks, requests, hooks, replay, graph) | planned, spec drafted |
+| Generic ACP wire (v2 first, v1 fallback) | planned, slice A3 |
+| Calls for the empty ACP rows | planned, slice A4 |
+| ACP agent face with round-trip proof | planned, slice A8 |
+| Relay and WebSocket routes | planned |
+| Per-op access levels enforced on every face | planned |
+| Structured output through a `submit_output` tool | planned |
+| Message queue editing (`thread_queue`) | planned |
+
+## Open questions
+
+- One generic ACP driver for every agent that ships ACP, instead of per-vendor drivers.
+- The default for an approval raised on another device: preset answers, or raise it and wait.
+- Whether a turn stays first-class or is derived from state and messages.
+- Native target: ACP v1 or v2. The current lean is to negotiate v2 first and fall back to v1 per connection.

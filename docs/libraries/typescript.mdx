@@ -1,0 +1,30 @@
+---
+title: "TypeScript"
+description: "The reference SDK"
+---
+
+The reference SDK ships with [omo-harness](https://github.com/sisyphuslabs/omo-harness-skill). It has no runtime dependencies and runs on Bun 1.4 or later straight from the `.ts` sources.
+
+```js
+const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
+const fap = connect()
+```
+
+| Option | Effect |
+|---|---|
+| `connect({ env, home })` | run against another environment |
+| `connect({ pipes })` | supply your own pipe providers for other machines |
+| `connect({ tools })` | inside an omo session, route omo threads over its thread tools |
+
+`OMO_HARNESS_DRIVERS` adds folders of spec and driver files. `OMO_HARNESS_STATE` moves the state folder. `OMO_HARNESS_LINK_STRICT=1` sends local calls through JSON serialization, so a local test sees exactly what a remote caller would.
+
+The same calls are available from a shell:
+
+```sh
+echo '{"harness":"echo","prompt":"hi"}' | bun ~/.agents/skills/omo-harness/scripts/cli.ts call thread_create
+```
+
+Source: [`scripts/sdk.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/sdk.ts), [`scripts/cli.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/cli.ts).
+
+<Note>**Planned.** SDKs in other languages, generated from \`schema/ops.json\`.</Note>
+

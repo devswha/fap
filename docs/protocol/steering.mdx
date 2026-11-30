@@ -1,0 +1,31 @@
+---
+title: "Steering and interrupts"
+description: "Changing a turn while it runs"
+---
+
+## Steer
+
+A steer adds guidance to the running turn without starting a new one.
+
+```json
+{ "type": "steer", "id": "s1", "message": "Keep the public API unchanged." }
+{ "type": "ack", "id": "s1", "status": "applied" }
+```
+
+An agent that can't take it answers `not_applied`, and the caller can send it as a follow-up instead. Agents declare `"steer": true` in their spec when they support it.
+
+## Abort
+
+```json
+{ "type": "abort" }
+```
+
+The agent ends the turn with `turn_ended` status `interrupted`. Callers trigger it with `thread_interrupt({ thread, turn_id? })`.
+
+## Retract
+
+`thread_retract` removes a queued message that hasn't started yet, keyed by its idempotency key or turn id.
+
+## Changing the model mid-thread
+
+`thread_set_model` and `thread_set_reasoning` apply from the next turn.

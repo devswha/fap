@@ -1,0 +1,24 @@
+---
+title: "Link frames"
+description: "A pipe session, line by line"
+---
+
+What a caller and a far host exchange on the pipe route for one call and one subscription. One JSON object per line.
+
+```jsonl
+{"jsonrpc":"2.0","id":1,"method":"hello","params":{"versions":[1]}}
+{"jsonrpc":"2.0","id":1,"result":{"link":1,"ops":["thread_create","thread_send","thread_read"],"access":"full","preset_ceiling":"full-access","host_id":"h-3f9c"}}
+{"jsonrpc":"2.0","id":2,"method":"call","params":{"op":"thread_create","params":{"harness":"echo","prompt":"hi"}}}
+{"jsonrpc":"2.0","id":2,"result":{"kind":"ok","thread":{"thread":"01a2c0de-0000-7000-8000-000000000001","name":"echo-00000001"}}}
+{"jsonrpc":"2.0","id":3,"method":"subscribe","params":{"thread":"01a2c0de-0000-7000-8000-000000000001","replay":true,"until_idle":true}}
+{"jsonrpc":"2.0","id":3,"result":{"sub":3}}
+{"jsonrpc":"2.0","method":"credit","params":{"sub":3,"n":64}}
+{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"cursor","seq":0}}}
+{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":1,"type":"assistant","text":"echo: hi"}}}
+{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":2,"type":"turn_ended","status":"success"}}}
+{"jsonrpc":"2.0","method":"end","params":{"sub":3}}
+{"jsonrpc":"2.0","id":4,"method":"close","params":{}}
+{"jsonrpc":"2.0","id":4,"result":{}}
+```
+
+The values are illustrative. The reference fixture with every frame kind, error reply included, is [`scripts/tests/fixtures/link/frames.ndjson`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/fixtures/link/frames.ndjson).

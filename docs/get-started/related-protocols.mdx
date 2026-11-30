@@ -1,0 +1,27 @@
+---
+title: "Related protocols"
+description: "How FAP relates to ACP and MCP"
+---
+
+## ACP
+
+The [Agent Client Protocol](https://agentclientprotocol.com) connects a code editor to an agent a person is driving. FAP connects a program to agents that run unattended.
+
+| | ACP | FAP |
+|---|---|---|
+| Other side | an editor with a user | an orchestrator, script or another agent |
+| Unit | session | thread with numbered turns |
+| Waiting | streamed updates | receipts, monitors and an ordered event log |
+| Transport | stdio | stdio for agents, a link with several routes between machines |
+| Multiple machines | not in scope yet | built in, addressed as `<device>/<thread>` |
+
+### Coverage table
+
+The reference implementation extracts every stable ACP schema row (methods, notifications, capabilities, content kinds) and gives each one a FAP verdict: a call, an event, a host behaviour, or a planned slice. CI fails on a blank stable row. Today's count is [198 stable rows](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/coverage-acp.md): 12 map to a call, 7 to an event, 6 to host behaviour, and 173 are planned.
+
+<Note>**Planned.** Slice A3, one generic ACP wire so any ACP agent attaches with a spec file. Slice A4, new calls for the empty rows. Slice A8, an ACP agent face, proved by a round trip: an ACP agent attached to FAP and exported back as ACP must produce the same transcript at both ends.</Note>
+
+
+## MCP
+
+MCP gives an agent tools. FAP runs the agent. They meet in two places: a FAP host can expose its calls as an MCP server so any MCP client can start threads, and an agent attached over FAP can use whatever MCP servers it likes.

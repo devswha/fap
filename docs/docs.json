@@ -1,0 +1,83 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "maple",
+  "name": "For Agent Protocol",
+  "description": "FAP standardizes how programs run coding agents in the background, on one machine or many.",
+  "colors": {
+    "primary": "#0b7285",
+    "light": "#3bc9db",
+    "dark": "#0b7285"
+  },
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Protocol",
+        "pages": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "get-started/introduction",
+              "get-started/architecture",
+              "get-started/related-protocols",
+              "get-started/agents",
+              "get-started/callers"
+            ]
+          },
+          {
+            "group": "Protocol",
+            "pages": [
+              {
+                "group": "v1",
+                "tag": "Draft",
+                "expanded": true,
+                "pages": [
+                  "protocol/overview",
+                  "protocol/initialization",
+                  "protocol/thread-setup",
+                  "protocol/prompt-turn",
+                  "protocol/events",
+                  "protocol/tool-calls",
+                  "protocol/steering",
+                  "protocol/receipts",
+                  "protocol/link",
+                  "protocol/errors",
+                  "protocol/schema",
+                  "protocol/roadmap"
+                ]
+              }
+            ]
+          },
+          {
+            "group": "Libraries",
+            "pages": [
+              "libraries/typescript"
+            ]
+          },
+          {
+            "group": "Examples",
+            "pages": [
+              "examples/minimal-agent",
+              "examples/spec-files",
+              "examples/calling-from-code",
+              "examples/another-machine",
+              "examples/link-frames"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "navbar": {
+    "links": [
+      {
+        "label": "GitHub",
+        "href": "https://github.com/sisyphuslabs/fap"
+      }
+    ]
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/sisyphuslabs"
+    }
+  }
+}

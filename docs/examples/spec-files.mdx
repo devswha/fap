@@ -1,0 +1,57 @@
+---
+title: "Spec files"
+description: "Attach an agent without writing a driver"
+---
+
+A spec file in `~/.config/omo-harness/drivers/` makes an agent appear in `harnesses()`.
+
+## An agent that speaks FAP
+
+```json
+{ "fap": 1, "id": "my-agent", "label": "My agent", "wire": "fap",
+  "command": ["my-agent", "--fap"], "steer": true, "resume": true, "usage": "tokens" }
+```
+
+## An agent with only a terminal UI
+
+```json
+{ "fap": 1, "id": "agy-tui", "label": "agy's terminal UI", "wire": "terminal", "command": ["agy"] }
+```
+
+A bridge runs it in a terminal, types the message, waits until the terminal reports the agent idle, and reads the answer from the screen. It offers only the `full-access` preset and no reasoning levels, because it can't answer the agent's dialogs. Source: [bridges/](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/bridges).
+
+## Fields
+
+| Field | Required | Meaning |
+|---|---|---|
+| `fap` | yes | `1` |
+| `id` | yes | 2 to 32 of `a-z 0-9 -`, starting with a letter |
+| `label` | yes | display name |
+| `wire` | yes | `fap` or `terminal` |
+| `command` | yes | argv; a bare first word is looked up on PATH |
+| `default_model` | | model when the caller passes none |
+| `steer`, `resume` | | capabilities the agent claims |
+| `usage` | | `tokens`, `tokens+cost` or `none` |
+| `env` | | extra environment |
+
+A file that fails to load shows up under `rejected` in `harnesses()`, naming the field at fault.
+
+## A TypeScript driver
+
+For full control, a `<id>.ts` file exports `driver(kit)` built with `kit.rpcDriver` (one process per thread) or `kit.printDriver` (one process per turn). The capability block every driver declares looks like this (from [`scripts/examples/driver-example.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/examples/driver-example.ts)):
+
+```ts
+type Capabilities = {
+  readonly steer: boolean
+  readonly resume: boolean
+  readonly fork: boolean
+  readonly structured_output: "native" | "prompted"
+  readonly usage: "tokens" | "tokens+cost" | "none"
+  readonly presets: readonly ("full-access" | "auto" | "accept-edits" | "read-only")[]
+  readonly reasoning: readonly ("off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max")[]
+  readonly models: "listed" | "free"
+  readonly placement: "local" | "relay"
+}
+```
+
+Declare only what really works. A capability that's switched on and fails at runtime is a bug in the driver.

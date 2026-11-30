@@ -1,0 +1,27 @@
+---
+title: "Receipts and watching"
+description: "Wait for turns without polling"
+---
+
+Every `thread_create` with a prompt and every `thread_send` answers with a receipt. Callers wait on the receipt, never on a sleep loop.
+
+| Field | Use |
+|---|---|
+| `watch_command` | a shell command that prints one line per event and exits at `idle`. Arm it as a monitor. It still works when armed after the turn ended. |
+| `result_path` | the turn's `result.json`, written once |
+| `remote_result_path` | the same, for a thread on another machine |
+
+```js
+const sent = await fap.thread_send({ thread: "fix-date", message: "Run the tests" })
+tool.monitor({ command: sent.watch_command, filter: "turn_ended|idle" })
+```
+
+One monitor can follow every thread at once: `bun cli.ts watch --all`.
+
+## Where state lives
+
+The host keeps each thread in `~/.local/state/omo-harness/threads/<id>/`, with `events.ndjson` and `turns/<turn>/result.json`. Move it with `OMO_HARNESS_STATE`.
+
+## Idempotency
+
+Mutating calls take `idempotency_key`. A repeat with the same key answers the first result. A repeat with the same key and different arguments fails with `idempotency_conflict`.

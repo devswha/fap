@@ -1,0 +1,18 @@
+---
+title: "Agents"
+description: "Agents the reference host runs today"
+---
+
+The reference host ships these agents. Each one is a driver or a spec file, listed by `harnesses()` on the machine that has it.
+
+| Agent | How it attaches | Source |
+|---|---|---|
+| Claude Code | print-mode driver, plus a Claude Agent SDK surface | [drivers/claude.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/drivers/claude.ts) |
+| Codex | app-server driver | [drivers/codex-app](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/drivers/codex-app) |
+| omo | session driver over its RPC, with relay to other devices | [drivers/omo.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/drivers/omo.ts) |
+| omp | RPC driver | [drivers/omp.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/drivers/omp.ts) |
+| agy | print driver and an ACP driver | [drivers/agy-acp.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/drivers/agy-acp.ts) |
+| any FAP agent | `wire: "fap"` spec file | [driver/fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap.ts) |
+| any terminal UI | `wire: "terminal"` spec file | [bridges/](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/bridges) |
+
+Adding your own takes a spec file and nothing else. Start with [Spec files](/examples/spec-files).

@@ -1,0 +1,14 @@
+---
+title: "Callers"
+description: "Programs that drive FAP"
+---
+
+Anything that can import a TypeScript module or run a command can be a caller.
+
+- **Bun scripts and eval cells** import the SDK and call `connect()`.
+- **Shells** pipe JSON into `cli.ts call <op>` and read the JSON answer.
+- **Agents inside omo** use the same calls as thread tools, so one agent can run another as a background child.
+- **MCP clients** use the MCP face.
+
+<Note>**Planned.** An ACP agent face, so an ACP client such as an editor can drive a FAP thread directly.</Note>
+

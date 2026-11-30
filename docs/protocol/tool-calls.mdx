@@ -1,0 +1,20 @@
+---
+title: "Tool calls"
+description: "How tool use is reported"
+---
+
+FAP doesn't run tools for the agent. The agent runs its own tools and reports them, so a caller can see what happened and count failures.
+
+```json
+{ "type": "tool_start", "id": "call_7", "name": "edit_file", "input": { "path": "src/date.ts" } }
+{ "type": "tool_end", "id": "call_7", "output": "applied 1 hunk", "failed": false }
+```
+
+The pair shares an `id`. A `tool_end` with `failed: true` increments the turn's `failures` count in `thread_read`.
+
+## Permissions
+
+Permission is a preset chosen at `thread_create`: `full-access`, `auto`, `accept-edits` or `read-only`. A driver maps it onto the agent's own approval modes, and it must never fake a mode the agent lacks by auto-answering approvals.
+
+<Note>**Planned.** Permission requests as events with an answer call, so a caller (or a person on another device) can approve or deny a single tool call. File-system and terminal requests from ACP agents are answered by the host as events.</Note>
+
