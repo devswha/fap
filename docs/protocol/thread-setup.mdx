@@ -5,7 +5,7 @@ description: "Creating, naming and closing threads"
 
 This page covers the start and end of a thread's life. It shows how to find which agents can run, then create, name, address and close a thread.
 
-Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { ... } }`. Nothing throws, so you check `kind` before you read the rest.
+Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { ... } }`. A refusal never throws, so you check `kind` before you read the rest. The [overview](/protocol/overview#call-surface-shapes) names the two cases that do throw.
 
 ## Discovering agents and models
 
@@ -106,7 +106,7 @@ This is the row of an agent attached with a spec file, which has one surface, `d
 | `kind` | `"ok"` | yes | The call succeeded. |
 | `harness` | string | yes | The harness you asked about. |
 | `default` | string | no | The model a thread gets without `model`. |
-| `models` | list of objects | yes | Each `{ id, label }`, read from the first usable surface that can list models. |
+| `models` | list of objects | yes | Each `{ id, label?, reasoning? }`, read from the first usable surface that can list models. `reasoning` lists the levels that model takes, when the harness reports them. |
 
 A harness that can't list models answers `unsupported` with reason `models_unlisted`, and then takes any name. Every agent attached with a spec file is one of these. Its `capabilities.models` reads `free`, and the model name you pass reaches the agent unchecked as `FAP_MODEL`.
 
@@ -195,8 +195,8 @@ The schema has no required field, but a create without `harness` answers `invali
 |---|---|---|---|
 | `harness` | string | yes, in practice | A harness id, as `harnesses` lists them. |
 | `prompt` | string | no | First message. Without it the thread waits. |
-| `name` | string | no | Unique among live threads. Defaults to `<harness>-<last 8 of id>`. |
-| `alias` | string | no | A second name, unique among live threads. |
+| `name` | string | no | Unique among live threads' names. Defaults to `<harness>-<last 8 of id>`. On a create for another machine the caller picks it before the thread exists, as `<harness>-<last 8 of the idempotency key>`. |
+| `alias` | string | no | A second name, unique among live threads' aliases. |
 | `cwd` | string | no | A folder on that machine. Relative paths resolve against the workspace, which is also the default. |
 | `model` | string | no | A model id, as `models` lists them. Defaults to the driver's default. |
 | `reasoning` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | no | One the harness lists. Defaults to the harness's. |
@@ -382,9 +382,13 @@ sequenceDiagram
 
 </Accordion>
 
+The diagram shows the calls you make. On the wire the repeat isn't a second create: the SDK sends the internal `thread_receipt` op with the original arguments, and the host answers the first create's result. [Schema](/protocol/schema#thread_receipt) describes that op.
+
 ## Naming and addressing
 
-A thread without a `name` is called `<harness>-<last 8 of id>`, and you can rename it with `thread_rename`.
+A thread without a `name` is called `<harness>-<last 8 of id>`, and you can rename it with `thread_rename`. A thread created on another machine is named by the caller before it exists, so its default is `<harness>-<last 8 of the idempotency key>`, the key the caller generates when you pass none.
+
+Names and aliases are looked up in one space, and a `thread` value is tried as an alias first, then as a name. The host checks a new name only against other names and a new alias only against other aliases. So keep the two sets apart yourself: a name that another live thread holds as its alias is accepted, and from then on that word addresses the alias holder.
 
 On this machine a `thread` value can be the id, the alias, the name, or 8 or more leading characters of the id. Thread ids start with their creation time, so threads created within about a minute of each other share their first 8 characters, and such a prefix answers `ambiguous_target`. A name is the safer short handle.
 
@@ -458,7 +462,7 @@ Closing removes the handover folder and context text and keeps the transcript. A
 | `all_scope` | boolean | no | Reach every workspace's threads. |
 | `force` | boolean | no | Stop the running turn and drop queued ones. |
 | `graceful` | boolean | no | Wait for the running turn to end first. |
-| `wait_ms` | number | no | How long `graceful` waits. Defaults to 30000, at most 600000. |
+| `wait_ms` | number | no | How long `graceful` waits. Defaults to 30000. Keep it at 600000 or less, the limit `thread_read` enforces. This call doesn't check the value yet. |
 
 ### thread_close response
 
@@ -474,7 +478,7 @@ Closing removes the handover folder and context text and keeps the transcript. A
 | `reason` | `closed`, `already_closed` or `turn_running` | yes | What happened. `turn_running` means a turn was still running and you didn't force it. |
 | `canceled_turns` | list of strings | no | The ids of the turns dropped by the close. |
 
-A closed thread is archived, and its name and alias are free for a new thread. From then on, address it by its id. `thread_read` still reads it, a second `thread_close` answers `already_closed`, and any call that would change it answers `closed`.
+A closed thread is archived, and its name and alias are free for a new thread. From then on, address it by its id. `thread_read` still reads it, and a second `thread_close` answers `already_closed`. `thread_send`, `thread_rename`, `thread_set_model` and `thread_set_reasoning` answer `closed`. `thread_interrupt` answers `interrupted: false`, and `thread_retract` answers `too_late`.
 
 On the agent wire, an agent process is stopped by closing its stdin. A running turn that's stopped gets `{ "type": "abort" }`, which the agent answers by ending the turn with `turn_ended` status `interrupted`.
 
@@ -544,11 +548,11 @@ The codes are defined in [result.ts](https://github.com/sisyphuslabs/omo-harness
 | `name_conflict` | create, rename | A live thread already holds that name | Pick another name |
 | `model_not_found` | create | No model matched `model` | Call `models({ harness })` and pick one |
 | `model_ambiguous` | create | Several models matched `model` | Use a full model id |
-| `thinking_level_unsupported` | create | Model resolution failed | Pick a model and level the harness lists |
+| `thinking_level_unsupported` | none on this page | The host never raises it for a create. A level the harness doesn't list answers `unsupported` with reason `reasoning_unsupported`, and a level outside the seven names answers `invalid_arguments`. The code only passes through from omo's own thread tools, on `thread_set_reasoning` of an `omo` thread | Pick a level the harness lists |
 | `message_too_large` | create with `prompt` | The prompt is over 32768 bytes | Put the text in a file and name the file |
 | `idempotency_conflict` | create | The key was used before with other arguments | Reuse the original arguments, or use a new key |
 | `unsupported` | create, models | The harness lacks the preset, level, fork or a model list, no surface can run, or a `writes`/`checks` create through thread tools | Read `details.supported` or `details.surfaces` and adjust |
-| `closed` | rename, close | The thread is closing or archived | Create a new thread if you still need one |
+| `closed` | rename | The thread is closing or archived. A close of a closed thread isn't refused: it answers `already_closed` | Create a new thread if you still need one |
 | `harness_unavailable` | create, models | The harness binary isn't on that machine, or its model list failed | Install the agent, or check `harnesses()` |
 | `device_unavailable` | Any call to another machine | The machine didn't answer. The thread or pointer is kept | Follow `next_action`. With `delivery_unknown`, read before you call again |
 | `writes_held` | create | A live thread already writes a resource in `writes` | Wait for it to close, or read `details.holder` |
@@ -565,7 +569,7 @@ FAP carries its version in several places.
 | Link `hello` request | `versions` | A list such as `[1]` |
 | Link `hello` answer | `link` | `1` |
 
-A spec file whose `fap` isn't `1` doesn't load. It appears under `rejected` with the reason `fap: must be 1`.
+A spec file whose `fap` isn't `1` doesn't load. It appears under `rejected` with the reason `FAP spec: fap: must be 1`.
 
 On the agent wire, stdout carries frames only. A line on stdout that isn't JSON is ignored, and the host's reducer in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts) passes over a frame whose `type` it doesn't know. A `turn_ended` with a status it doesn't know counts as `error`.
 
@@ -573,7 +577,7 @@ The call surface is strict about fields. `thread_create`, `thread_rename` and `t
 
 Between machines, the pipe route is strict too. A line that reads as no frame, or carries a key no frame has, is no frame, and the host closes the pipe without dispatching it. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
 
-Versions are negotiated by the link's `hello`. The caller sends the versions it speaks, and a host that offers only another version answers `unsupported` with reason `link_version`, before any call is sent. Update omo-harness on both machines.
+Versions are settled by the link's `hello`. The caller sends the versions it speaks and the host answers the one it speaks. When that isn't one of the caller's, the caller refuses the call with `unsupported` and reason `link_version`, before any call is sent. Update omo-harness on both machines.
 
 A call to an op the host's `hello` didn't list is refused before it's sent. It answers `unsupported` with `details: { op, host_revision }` and `next_action: device("<name>").install()`.
 
@@ -608,6 +612,9 @@ const read = await fap.thread_read({ thread: made.thread.thread, wait_ms: 120_00
 await fap.thread_send({ thread: made.thread.thread, message: "Again" })
 // the second turn continues the same conversation
 
+await fap.thread_read({ thread: made.thread.thread, wait_ms: 120_000 })
+// wait for the second turn: a plain close doesn't stop a running turn
+
 const closed = await fap.thread_close({ thread: made.thread.thread })
 // closed.closed is true, and no agent process is left behind
 ```
@@ -634,6 +641,8 @@ sequenceDiagram
   Host-->>Script: { turn: { status: "success", response } }
   Script->>Host: thread_send({ thread, message })
   Host-->>Script: receipt
+  Script->>Host: thread_read({ thread, wait_ms })
+  Host-->>Script: { turn: { status: "success" } }
   Script->>Host: thread_close({ thread })
   Host->>Agent: close stdin
   Host-->>Script: { closed: true, reason: "closed" }
