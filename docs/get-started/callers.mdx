@@ -56,7 +56,7 @@ echo '{"harness":"claude","prompt":"Summarize README.md"}' |
   bun ~/.agents/skills/omo-harness/scripts/cli.ts call thread_create
 ```
 
-`cli.ts thread <verb>` takes the same parameters as flags, and `cli.ts thread --help` lists the verbs. It prints a refusal as `error: <code>: <message>` and exits 1.
+`cli.ts thread <verb>` takes the same parameters as flags, and `cli.ts thread --help` lists the verbs. It prints a refusal as `error: <code>: <message>`, then `hint: <next_action>` when the refusal has one, and exits 1.
 
 ### From inside an omo session
 

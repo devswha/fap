@@ -54,7 +54,7 @@ try {
 | `harnesses()`, `models({ harness })` | The agents this machine can run, and one agent's models. |
 | `events(params)` | An async iterator of a thread's events. See [Events](/protocol/events#reading-events). |
 | `subscribe(params)` | The same stream with a cursor as its first value, for resuming after a drop. |
-| `watch_all(signal?)` | An async iterator of `{ name, event }` for every thread, until `signal` aborts. |
+| `watch_all(signal?)` | An async iterator of `{ name, event }` for every thread, until `signal` aborts. It also yields `{ name, notice }` when it has something to say about the following itself, such as a device subscription that dropped. |
 | `device(name)` | A client whose calls run on that machine. `device("local")` is `here`. |
 | `here` | This machine's client. The top-level calls are its calls. |
 | `devices()` | The machines a thread can be placed on. |
@@ -62,7 +62,7 @@ try {
 | `call(op, params)` | Runs any op by its name, internal ones included. |
 | `threadPort()` | `{ list, read, send }` in the shape omo's relay helpers take. |
 | `settings` | The options as they resolved. |
-| `close()` | Stops this client's calls under way and its subscriptions. |
+| `close()` | Stops this client's calls under way and its subscriptions, and lets go of its routes to other machines. The client stays usable: its next call picks a route again. |
 
 A device client has `harnesses`, `models`, the `thread_*` calls, `events`, `install`, `call` and `name`.
 
@@ -82,7 +82,7 @@ A device client has `harnesses`, `models`, the `thread_*` calls, `events`, `inst
 | `skill_roots` | `$OMO_HARNESS_SKILL_ROOTS`, else omo's skill folders | Folders whose skills are handed to a new agent. |
 | `memory_root` | `$OMO_HARNESS_MEMORY_ROOT`, else `~/.omo/memory/agents` | Where omo keeps per-project memory. |
 
-The last two matter only to callers that are omo sessions. A ninth option, `handed_env`, is set by the host's own command line when a call arrives from another machine.
+The last two matter only to callers that are omo sessions. A tenth option, `handed_env`, is set by the host's own command line when a call arrives from another machine.
 
 ## Environment variables
 
