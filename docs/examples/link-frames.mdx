@@ -3,29 +3,59 @@ title: "Link frames"
 description: "A pipe session, line by line"
 ---
 
-This page shows what a caller and the host on another machine send each other over the pipe route, the route that keeps one pipe open to that machine. The example covers one call and one subscription.
+This page shows what a caller and a host on another machine send each other over the pipe route, the route that keeps one pipe open to that machine. You don't write these frames when you use the SDK, because `device(name)` sends them for you. They matter when you write a host, a pipe provider or a tool that reads a trace.
 
-The pipe route is one long-lived pipe to `cli.ts link serve` on that machine. Every frame is a JSON-RPC 2.0 object on its own line, as defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+The pipe is one long-lived connection to `cli.ts link serve` on the other machine. Every frame is a JSON-RPC 2.0 object on its own line, as defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
 
-The caller opens with `hello`. It then grants 64 events of `credit` to its subscription. A line without an `id` is a notification and gets no reply.
+## The session
 
-The subscription's first event is always a `cursor`, and the host closes the subscription with `end`.
+The session below was captured from the reference host at commit `719e952`. It creates a thread on the echo agent from the [README](https://github.com/sisyphuslabs/fap#30-second-example), follows its one turn and closes the thread. Lines starting `>` are from the caller and lines starting `<` are from the host. The op list, the thread view, the receipt and the ids are cut short.
 
-```jsonl
-{"jsonrpc":"2.0","id":1,"method":"hello","params":{"versions":[1]}}
-{"jsonrpc":"2.0","id":1,"result":{"link":1,"ops":["thread_create","thread_send","thread_read"],"access":"full","preset_ceiling":"full-access","host_id":"h-3f9c"}}
-{"jsonrpc":"2.0","id":2,"method":"call","params":{"op":"thread_create","params":{"harness":"echo","prompt":"hi"}}}
-{"jsonrpc":"2.0","id":2,"result":{"kind":"ok","thread":{"thread":"01a2c0de-0000-7000-8000-000000000001","name":"echo-00000001"}}}
-{"jsonrpc":"2.0","id":3,"method":"subscribe","params":{"thread":"01a2c0de-0000-7000-8000-000000000001","replay":true,"until_idle":true}}
-{"jsonrpc":"2.0","id":3,"result":{"sub":3}}
-{"jsonrpc":"2.0","method":"credit","params":{"sub":3,"n":64}}
-{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"cursor","seq":0}}}
-{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":1,"turn_id":"t0001","at":"2025-01-01T00:00:00Z","kind":"assistant","text":"echo: hi"}}}
-{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":2,"turn_id":"t0001","at":"2025-01-01T00:00:01Z","kind":"turn_ended","status":"success","response":"echo: hi"}}}
-{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":3,"turn_id":"t0001","at":"2025-01-01T00:00:01Z","kind":"idle"}}}
-{"jsonrpc":"2.0","method":"end","params":{"sub":3}}
-{"jsonrpc":"2.0","id":4,"method":"close","params":{}}
-{"jsonrpc":"2.0","id":4,"result":{}}
+```text
+> {"jsonrpc":"2.0","id":1,"method":"hello","params":{"versions":[1]}}
+< {"jsonrpc":"2.0","id":1,"result":{"link":1,"ops":["thread_create","thread_send","thread_read","thread_close"],"access":"full","preset_ceiling":"full-access","host_id":"b76f8402-d94a-4d70-aa41-234e3bd2841b","skill_head":"719e952"}}
+> {"jsonrpc":"2.0","id":2,"method":"call","params":{"op":"thread_create","params":{"harness":"echo","prompt":"hi"},"env_given":false,"selector":"bare"}}
+< {"jsonrpc":"2.0","id":2,"result":{"kind":"ok","thread":{"thread":"01a2c0de-0000-7000-8000-000000000001","name":"echo-00000001","harness":"echo","status":"running"},"prompt":{"thread":"01a2c0de-0000-7000-8000-000000000001","turn_id":"t0001","delivery":"new_turn"}}}
+> {"jsonrpc":"2.0","id":3,"method":"subscribe","params":{"thread":"01a2c0de-0000-7000-8000-000000000001","replay":true,"until_idle":true,"selector":"exact"}}
+< {"jsonrpc":"2.0","id":3,"result":{"sub":3}}
+> {"jsonrpc":"2.0","method":"credit","params":{"sub":3,"n":64}}
+< {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"cursor","seq":0}}}
+< {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":1,"turn_id":"t0001","at":"2026-01-01T00:00:00.000Z","kind":"turn_started","model":"default"}}}
+< {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":2,"turn_id":"t0001","at":"2026-01-01T00:00:00.033Z","kind":"assistant","text":"echo: hi"}}}
+< {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":3,"turn_id":"t0001","at":"2026-01-01T00:00:00.034Z","kind":"turn_ended","status":"success","response":"echo: hi"}}}
+< {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"idle"}}}
+< {"jsonrpc":"2.0","method":"end","params":{"sub":3}}
+> {"jsonrpc":"2.0","id":4,"method":"call","params":{"op":"thread_close","params":{"thread":"01a2c0de-0000-7000-8000-000000000001"},"selector":"exact"}}
+< {"jsonrpc":"2.0","id":4,"result":{"kind":"ok","thread":"01a2c0de-0000-7000-8000-000000000001","closed":true,"reason":"closed","canceled_turns":[]}}
+> {"jsonrpc":"2.0","id":5,"method":"close","params":{}}
+< {"jsonrpc":"2.0","id":5,"result":{}}
 ```
 
-The values are illustrative. You'll find a line of every frame kind, error reply included, in [`frames.ndjson`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/fixtures/link/frames.ndjson).
+## Line by line
+
+| Lines | Frame | What happens |
+|---|---|---|
+| 1 and 2 | `hello` | The caller opens with the link versions it speaks. The host answers with its version, the ops it has, and its host id. Any other frame before `hello` closes the pipe. |
+| 3 and 4 | `call` | The caller runs one op. `params.params` holds the op's own parameters, and the `result` is the op's own answer, `{ kind: "ok", ... }` or `{ kind: "error", ... }`. |
+| 5 and 6 | `subscribe` | The caller asks for a thread's events. The subscription is known by the request's id, here 3. |
+| 7 | `credit` | The caller grants the host 64 events. A line without an `id` is a notification and gets no reply. |
+| 8 | `event` | The first event is always a cursor. Its `seq` is 0, so the events that follow start at 1. |
+| 9 to 11 | `event` | The turn's events, each with `seq`, `turn_id` and `at`. |
+| 12 | `event` | `idle` ends a subscription opened with `until_idle`. It carries no `seq`. |
+| 13 | `end` | The host closes the subscription. An `end` with an `error` means it ended on a refusal. |
+| 14 and 15 | `call` | A second op on the same pipe. Request ids only go up and are never reused. |
+| 16 and 17 | `close` | The caller says it's done, and the host stops once what's under way has settled. |
+
+## What a call frame must carry
+
+Beside the op's own parameters, a `call` frame carries facts about the caller. The reference host refuses a call that leaves out one it needs.
+
+| Field | Needed on | Meaning | Without it |
+|---|---|---|---|
+| `selector` | `thread_create` and every op that names a thread | `"exact"` when `thread` is the whole id, `"bare"` when it may be a name or a prefix | `unsupported`, reason `device_skill_outdated` |
+| `env_given` | `thread_create`, `thread_send`, `thread_interrupt`, `harnesses` and `models` | Whether the calling client was made with `connect({ env })` | `invalid_arguments`, reason `caller_outdated` |
+| `env` | The ops the registry marks for it, from a client made with `connect({ env })` | The values that client hands over | Nothing is handed over |
+
+On `subscribe`, `selector` is optional.
+
+A line of every frame kind, error reply included, is in [`frames.ndjson`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/fixtures/link/frames.ndjson). [Other machines](/protocol/link#pipe-frames) has a table for each frame.
