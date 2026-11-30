@@ -5,7 +5,7 @@ description: "What is built and what is planned"
 
 This page lists what FAP does today and what's still on the way. It also shows the wire shapes that are already built, so you can see where each planned piece will attach.
 
-FAP ("for agent protocol") is the one interface the omo-harness skill speaks. A caller uses it to run agents in the background, here or on another machine, and an agent uses it to be run. The full description lives in [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md).
+FAP ("for agent protocol") is the one interface that omo-harness, the reference host, speaks. A caller uses it to run agents in the background, here or on another machine, and an agent uses it to be run. The full description lives in [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md).
 
 ## Status
 
@@ -26,9 +26,11 @@ FAP ("for agent protocol") is the one interface the omo-harness skill speaks. A 
 | Structured output through a `submit_output` tool | planned |
 | Message queue editing (`thread_queue`) | planned |
 
+Two words in this table need a gloss. A slice is one planned piece of work, and `A3`, `A4` and `A8` are the names the [ACP coverage table](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/coverage-acp.md) gives the slices. A face is one way callers reach the host. Today's faces are the SDK, the command line and the MCP server, and an ACP agent face would be one more, speaking ACP to its callers.
+
 ## What's built: the three layers
 
-FAP has three layers you can use today. Callers make thread calls. The harness talks to each agent over the agent wire. A call to another machine crosses a Link, the connection to that machine.
+FAP has three layers you can use today. Callers make thread calls. The host talks to each agent over the agent wire. A call to another machine crosses a link, the connection to that machine's host.
 
 Each layer has its own shapes, shown below. The agent wire is defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts), and the Link frames in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
 
@@ -189,7 +191,7 @@ The pipe route speaks JSON-RPC 2.0, one object per line. The caller sends four r
 | `params.env` | object of strings | no | What a client made with `connect({ env })` hands over |
 | `params.selector` | string | no | `exact` or `bare`: whether a thread is named by its whole id |
 | `params.thread` | string | yes, on `subscribe` | The thread to follow |
-| `params.from_seq` | integer, zero or more | no | Start after this event |
+| `params.from_seq` | integer, zero or more | no | Start at this `seq` |
 | `params.from_turn` | string | no | Start at this turn |
 | `params.replay` | boolean | no | Replay ended turns |
 | `params.until_idle` | boolean | no | End at `idle` |
@@ -210,7 +212,7 @@ The host never sends more events than the caller granted. The caller opens a sub
 
 ### One agent turn over the agent wire
 
-One agent process serves one thread while turns keep coming. It gets `hello` before every other frame and is stopped by closing stdin when no turn is queued.
+One agent process serves one thread while turns keep coming. It gets `hello` before every other frame and is stopped by closing stdin when no turn is queued. The "Harness runner" in the diagrams is the host's runner, the background process that drives a thread's turns.
 
 <img className="block dark:hidden" src="/images/diagrams/roadmap-light.svg" alt="roadmap diagram" />
 <img className="hidden dark:block" src="/images/diagrams/roadmap-dark.svg" alt="roadmap diagram" />
