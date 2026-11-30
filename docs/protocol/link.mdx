@@ -3,7 +3,7 @@ title: "Other machines"
 description: "The link and its routes"
 ---
 
-A call to another machine crosses a Link. To reach one, call `device(name)`; it returns a client with the same calls, run on that machine. Its threads are then addressed as `<device>/<thread>`.
+A link is the connection from a caller to a host, and a call to another machine crosses one. To reach another machine, call `device(name)`. It returns a client with the same calls, run on that machine, and its threads are then addressed as `<device>/<thread>`. A device is a machine named the way your transport knows it, such as an ssh host name.
 
 ```js
 const far = fap.device("build-box")
@@ -12,9 +12,13 @@ const made = await far.thread_create({ harness: "codex", prompt: "Run the full s
 
 A qualified address like `build-box/<thread>` needs the whole thread UUID. A bare selector, with no device in front, also accepts a unique prefix or a name.
 
+The other machine needs Bun and omo-harness at `~/.agents/skills/omo-harness`. `device(name).install()` puts it there.
+
+Most of this page describes what the SDK does for you. Read on from [Routes](#routes) to choose or debug how calls travel, and from [Pipe frames](#pipe-frames) to write a host or a transport of your own.
+
 ## A link is four functions
 
-Every call a client makes crosses a Link, including a call on this machine. The type is defined in [link.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/link.ts).
+Every call a client makes crosses a link, including a call on this machine. In code a link is the `Link` type, defined in [link.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/link.ts).
 
 ```ts
 type Link = {
@@ -36,14 +40,16 @@ After `close()`, every later call, `hello` and subscription on that link is refu
 | Route | Reaches | Carries a call as |
 |---|---|---|
 | local | this machine | a function call in this process |
-| per-call (`exec`) | another machine over ssh or a terminal multiplexer | one remote command per call, with the JSON on stdin and the answer on stdout. A stream is a chain of short reads over the multiplexer, or one live stream over ssh |
+| per-call (`exec`) | another machine over ssh or herdr-core | one remote command per call, with the JSON on stdin and the answer on stdout. A stream is a chain of short reads over herdr-core, or one live stream over ssh |
 | pipe | another machine over ssh, a command in `~/.config/omo-harness/links.json`, or a provider passed to `connect({ pipes })` | one long-lived JSON-RPC pipe per caller and machine, to `cli.ts link serve` there |
+
+herdr-core (`hc`) is a terminal multiplexer that can run a command on another machine. It hands back a command's output only once the command has exited, so it can't hold a pipe, and a machine reached only through it stays on the per-call route.
 
 The route is chosen per caller before its first call to a machine and held for ten minutes.
 
 Every route answers the same. Clause L22 of the link conformance kit runs one call sequence on all three routes and compares the answers once `details.link` is dropped.
 
-The choice follows this order, as described in [references/link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md). ssh is the transport when `OMO_HARNESS_TRANSPORT=ssh` is set, or when `ssh` is on `PATH` and the terminal multiplexer isn't.
+The choice follows this order, as described in [references/link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md). ssh is the transport when `OMO_HARNESS_TRANSPORT=ssh` is set, or when `ssh` is on `PATH` and `hc` isn't.
 
 | Step | Condition | Route |
 |---|---|---|
@@ -51,7 +57,7 @@ The choice follows this order, as described in [references/link.md](https://gith
 | 2 | a provider passed to `connect({ pipes })` answers for the machine | pipe |
 | 3 | `links.json` names a command for the machine | pipe |
 | 4 | ssh is the transport | pipe over ssh |
-| 5 | none of the above | per-call over the terminal multiplexer, or `unsupported` with reason `no_pipe` under `OMO_HARNESS_LINK=pipe` |
+| 5 | none of the above | per-call over herdr-core, or `unsupported` with reason `no_pipe` under `OMO_HARNESS_LINK=pipe` |
 
 A pipe is chosen by opening it and asking `hello`. A valid answer selects it, and any other failure to open the pipe fails the call without trying another route.
 
@@ -275,7 +281,7 @@ The first event of a subscription is the cursor. Later events are stored thread 
 | `params.sub` | number | yes | The subscription the event belongs to. |
 | `params.event` | object | yes | A cursor `{ kind: "cursor", seq }`, or a thread event. |
 | `params.event.kind` | string | yes | `cursor`, `turn_started`, `tool`, `assistant`, `steered`, `turn_ended` or `idle`. |
-| `params.event.seq` | number | yes | The event's position in the thread. |
+| `params.event.seq` | number | yes, except `idle` | The event's position in the thread. |
 | `params.event.turn_id` | string | no | The turn, on thread events. |
 | `params.event.at` | string | no | When it happened, on thread events. |
 
@@ -525,10 +531,10 @@ The host answers each by id.
 {"jsonrpc":"2.0","id":3,"result":{"sub":3}}
 {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"cursor","seq":0}}}
 {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"turn_ended","seq":6,"turn_id":"t0001","at":"2025-01-01T00:00:00Z","status":"success","response":"All tests pass."}}}
-{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"idle","seq":7}}}
+{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"idle"}}}
 {"jsonrpc":"2.0","method":"end","params":{"sub":3}}
 ```
 
-The test [link-provider.test.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/link-provider.test.ts) runs this flow with an in-memory pipe whose far end is a link server on a second state folder. It creates, sends to, follows and closes a thread with neither ssh nor the terminal multiplexer on `PATH`.
+The test [link-provider.test.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/link-provider.test.ts) runs this flow with an in-memory pipe whose far end is a link server on a second state folder. It creates, sends to, follows and closes a thread with neither `ssh` nor `hc` on `PATH`.
 
 <Note>Planned. A relay route through an account relay, and a WebSocket route. Both slot in as route providers without changing calls, events or callers.</Note>
