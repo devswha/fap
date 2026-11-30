@@ -15,13 +15,14 @@ A few rules hold for every op.
 
 - A parameter is required only where the Required column says `yes`. A parameter given as `null` counts as left out.
 - An unknown parameter is refused with `invalid_arguments`, and `details.accepted` lists the names the op takes. `install` is the one exception: it drops a name it doesn't know.
-- An op may refuse more than its schema says. `thread_create` without `harness` is the main case.
+- An op may refuse more than its schema says. `thread_create` without `harness` is the main case. The schemas also type `wait_ms`, `max_bytes` and `from_seq` as plain numbers and give their bounds only in the description. `thread_read` refuses a `wait_ms` that isn't a whole number from 1 to 600000 and a `max_bytes` that isn't a whole number from 1 to 1048576. `thread_close` doesn't check its `wait_ms` yet.
+- `thread` in an answer has one of two shapes. It's the thread view, an object, in the answers that describe a thread: `thread_create`, `thread_read`, `thread_rename`, `thread_set_model` and `thread_set_reasoning`. It's the thread's id, a string, in receipts and in the answers of `thread_interrupt`, `thread_retract` and `thread_close`.
 - A `thread` parameter takes the thread's id, its name, its alias, or 8 or more leading characters of its id. For a thread on another machine it takes `<device>/<whole id>`. [Thread setup](/protocol/thread-setup#naming-and-addressing) has the details.
 - No op takes a `device` parameter. To run an op on another machine, call it on `device(name)` in the SDK, pass `--device <name>` to `cli.ts call`, or pass the `device` argument of the MCP tool.
 
-Three ops are internal and aren't listed: `hello`, `thread_receipt` and `fleet_local`. No client has a method for them, though `call(op, params)` still runs each by name.
+Three ops are internal and aren't in the table: `hello`, `thread_receipt` and `fleet_local`. No client has a method for them, though `call(op, params)` still runs each by name. A host that other machines call has to answer them, so [Internal ops](#internal-ops) describes each.
 
-The event streams aren't ops either. `events()`, `subscribe()` and `watch_all()` are methods of the SDK client, covered in [Events](/protocol/events) and [Receipts and watching](/protocol/receipts).
+The event streams aren't ops either. `events()`, `subscribe()`, `watch_all()` and `fleet_events()` are methods of the SDK client. [Events](/protocol/events) and [Receipts and watching](/protocol/receipts) cover the first three, and [fleet.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fleet.md) the last.
 
 ## Access and retry
 
@@ -33,7 +34,9 @@ The access level is `read`, `operate` or `full`. In the table below, the `read` 
 
 The retry class says whether a call can be resent. A `read` op changes nothing, so when its answer is lost on the way back from another machine, the pipe route sends it once more on a fresh pipe.
 
-A `write` op is never sent twice. If its answer is lost on a call to another machine, you get `device_unavailable` with `details.reason` set to `delivery_unknown`, so read the thread to confirm what happened before calling again. A repeat with the same `idempotency_key` and the same arguments answers the first call's result.
+A `write` op is never sent twice. If its answer is lost on a call to another machine, you get `device_unavailable` with `details.reason` set to `delivery_unknown`, so read the thread to confirm what happened before calling again. A repeat with the same `idempotency_key` and the same arguments answers the first call's result. The caller gets it by asking the host for the receipt with `thread_receipt`, so the write itself still goes out only once.
+
+Six ops take an `idempotency_key`: `thread_create`, `thread_send`, `thread_retract`, `thread_rename`, `thread_set_model` and `thread_set_reasoning`. `thread_close` and `thread_interrupt` take none. Both are safe to repeat: a second close answers `already_closed`, and a second interrupt answers `interrupted: false`.
 
 | Op | Access | Retry | Description |
 |---|---|---|---|
@@ -178,7 +181,7 @@ It answers `{ thread }`, the thread view. See [Steering and interrupts](/protoco
 
 Close a thread. Its agent process is stopped and its transcript is kept.
 
-It answers `{ thread, closed, reason, canceled_turns? }`. See [Thread setup](/protocol/thread-setup#closing).
+It answers `{ thread, closed, reason, canceled_turns? }`, plus `device` for a thread on another machine. See [Thread setup](/protocol/thread-setup#closing).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -203,7 +206,7 @@ It answers `{ threads, scope }`. `threads` holds this machine's thread views, th
 
 Read a thread: its view, its transcript and its newest turn.
 
-It answers `{ address, thread, items, truncated, next_cursor?, turn?, wait? }`. See [Prompt turn](/protocol/prompt-turn#reading-a-turn).
+It answers `{ address, thread, items, truncated, next_cursor?, turn?, wait? }`. A read of a thread on another machine adds `device`, and its `turn` holds `remote_result_path` and `remote_events_path` in place of the two local paths. See [Prompt turn](/protocol/prompt-turn#reading-a-turn).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -272,13 +275,41 @@ No input fields.
 
 Install the skill on a device. Call it as `device(name).install()`.
 
-It answers `{ device, ok, head?, bun, shipped?, repository_unreachable?, detail? }`. `bun` says whether Bun is on that machine's `PATH`.
+It answers `{ device, ok, head?, bun, claude_sdk, shipped?, repository_unreachable?, detail? }`. `bun` says whether Bun is on that machine's `PATH`, and `claude_sdk` whether the Claude Agent SDK, which the `claude` harness's `sdk` surface loads, was installed beside the host.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `ref` | string |  | What to check out. Default: origin/main. |
 | `shipped` | string |  | The whole commit id the bundle carries. Install checks out only that commit. |
 | `bundle` | string |  | A base64 git bundle of shipped, for a machine whose git cannot reach GitHub. |
+
+## Internal ops
+
+These three ops have no client method and no row in the table above. Another machine's SDK sends them, so a host that serves a link answers them.
+
+### hello
+
+Reports the link version and the ops the host answers. It takes no input and answers `{ link, ops, access, preset_ceiling, host_id, skill_head? }`. `ops` lists every op by name, the internal ones included. On the pipe route the `hello` frame carries the same answer without `kind`. See [Initialization](/protocol/initialization#link).
+
+### thread_receipt
+
+Looks up the answer of a keyed write that was already made. A caller sends it in place of repeating a write whose answer it lost, which is how a repeat with the same `idempotency_key` answers the first call's result. It never makes the write, starts a runner or repairs a queue.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `op` | string | yes | The original op: `thread_create`, `thread_send`, `thread_retract`, `thread_rename` or `thread_set_model`. |
+| `params` | object | yes | The original call's parameters, with its `idempotency_key`. |
+| `thread` | string | | For a create, the whole id the caller believes the thread has. A create whose stored thread is another one is refused. |
+
+For a create it answers the first create's answer with `key` added: `{ key, thread, prompt? }`, where `thread` is the thread view. For the other four it answers `{ receipt, key, thread }`, where `receipt` is the first call's answer and `thread` is the thread's id.
+
+It refuses with `not_found` (`No receipt for those arguments was found.`) when no call with that key and those arguments is on record, with `idempotency_conflict` when a create's key belongs to other arguments or another thread, and with `invalid_arguments` when `op` isn't one of the five or `params` carries no key. `thread_set_reasoning` takes a key but has no receipt lookup, so after a lost answer read the thread to see its `reasoning`.
+
+On the link, a `thread_receipt` call carries `env_given` and `selector` like the op it asks about.
+
+### fleet_local
+
+Reads one machine's rows for the fleet snapshot. It takes `{ include_archived? }` and answers `{ machine, host_id, as_of, nodes, aliases, skill_head? }`. [fleet.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fleet.md) describes the rows.
 
 ## Agent wire frames
 
