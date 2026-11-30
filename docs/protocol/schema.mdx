@@ -1,17 +1,37 @@
 ---
 title: "Schema"
-description: "Every FAP v1 operation, generated from the reference registry"
+description: "Every FAP v1 operation and its parameters, from the reference registry"
 ---
 
-An op is one call a caller can make. Every op answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`.
+An op is one call a caller can make, such as `thread_create`. This page lists every op of FAP v1 with its parameters. The pages named under each op describe what it answers.
 
-This page is generated from the op registry in [scripts/src/ops](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/ops/index.ts). Internal ops (`hello`, `thread_receipt`, `fleet_local`) aren't listed.
+The tables are rendered from the op registry in [scripts/src/ops](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/ops/index.ts) at commit `719e952`. The same data is in this repository as JSON, in [`schema/ops.json`](https://github.com/sisyphuslabs/fap/blob/main/schema/ops.json), where each op's `input` is a JSON Schema.
 
-Each op declares an access level (`read`, `operate` or `full`) and a retry class.
+## How to read this page
+
+Every op answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`. [Errors](/protocol/errors) lists the codes.
+
+A few rules hold for every op.
+
+- A parameter is required only where the Required column says `yes`. A parameter given as `null` counts as left out.
+- An unknown parameter is refused with `invalid_arguments`, and `details.accepted` lists the names the op takes. `install` is the one exception: it drops a name it doesn't know.
+- An op may refuse more than its schema says. `thread_create` without `harness` is the main case.
+- A `thread` parameter takes the thread's id, its name, its alias, or 8 or more leading characters of its id. For a thread on another machine it takes `<device>/<whole id>`. [Thread setup](/protocol/thread-setup#naming-and-addressing) has the details.
+- No op takes a `device` parameter. To run an op on another machine, call it on `device(name)` in the SDK, pass `--device <name>` to `cli.ts call`, or pass the `device` argument of the MCP tool.
+
+Three ops are internal and aren't listed: `hello`, `thread_receipt` and `fleet_local`. No client has a method for them, though `call(op, params)` still runs each by name.
+
+The event streams aren't ops either. `events()`, `subscribe()` and `watch_all()` are methods of the SDK client, covered in [Events](/protocol/events) and [Receipts and watching](/protocol/receipts).
+
+## Access and retry
+
+Each op declares an access level and a retry class.
+
+The access level is `read`, `operate` or `full`. In the table below, the `read` ops change nothing, the `operate` ops change a thread, and the one `full` op, `install`, changes the machine.
 
 <Note>Planned. Access levels are declared on every op, but no route checks a call against them yet.</Note>
 
-The retry class says whether a call can be resent. A `read` op changes nothing, so the pipe route sends it once more on a fresh pipe when its answer is lost.
+The retry class says whether a call can be resent. A `read` op changes nothing, so when its answer is lost on the way back from another machine, the pipe route sends it once more on a fresh pipe.
 
 A `write` op is never sent twice. If its answer is lost on a call to another machine, you get `device_unavailable` with `details.reason` set to `delivery_unknown`, so read the thread to confirm what happened before calling again. A repeat with the same `idempotency_key` and the same arguments answers the first call's result.
 
@@ -33,9 +53,13 @@ A `write` op is never sent twice. If its answer is lost on a call to another mac
 | [`devices`](#devices) | read | read | List the devices available for threads. |
 | [`install`](#install) | full | write | Install the skill on a device. |
 
+A few words in the descriptions need a gloss. A harness is an agent as the host lists it, and a surface is one way of running a harness. A workspace is the folder a client works in, and a client sees only that workspace's threads unless it passes `all_scope`. A device is a named machine, and the fleet is every thread on every machine a caller can reach. The skill is the host software itself, omo-harness, which installs as a folder at `~/.agents/skills/omo-harness`.
+
 ## thread_create
 
-Create a thread.
+Create a thread. With a `prompt`, its first turn starts at once.
+
+It answers `{ thread, prompt?, skipped? }`, where `thread` is the thread view and `prompt` is the first turn's receipt. See [Thread setup](/protocol/thread-setup#creating-a-thread).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -63,7 +87,9 @@ Create a thread.
 
 ## thread_send
 
-Send a message to a thread.
+Send a message to a thread. It starts a turn, queues behind the running one, or steers the running one.
+
+It answers a receipt. See [Prompt turn](/protocol/prompt-turn#sending-a-turn) and, for `delivery: "steer"`, [Steering and interrupts](/protocol/steering).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -79,6 +105,8 @@ Send a message to a thread.
 
 Interrupt a thread's active turn.
 
+It answers `{ thread, interrupted, turn_id?, status?, reason? }`. See [Steering and interrupts](/protocol/steering#abort).
+
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `thread` | string | yes | Id, name, alias, or &lt;device&gt;/&lt;whole id&gt;. |
@@ -89,6 +117,8 @@ Interrupt a thread's active turn.
 
 Withdraw a queued message before its turn starts.
 
+It answers `{ thread, turn_id, retracted, reason, status }`. See [Steering and interrupts](/protocol/steering#retract).
+
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `thread` | string | yes | Id, name, alias, or &lt;device&gt;/&lt;whole id&gt;. |
@@ -98,7 +128,9 @@ Withdraw a queued message before its turn starts.
 
 ## thread_set_model
 
-Change a thread's model.
+Change a thread's model. The change applies from the next turn.
+
+It answers `{ thread }`, the thread view. See [Steering and interrupts](/protocol/steering#changing-the-model-mid-thread).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -110,7 +142,9 @@ Change a thread's model.
 
 ## thread_set_reasoning
 
-Change a thread's reasoning level.
+Change a thread's reasoning level. The change applies from the next turn.
+
+It answers `{ thread }`, the thread view. See [Steering and interrupts](/protocol/steering#changing-the-model-mid-thread).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -122,7 +156,9 @@ Change a thread's reasoning level.
 
 ## thread_close
 
-Close a thread.
+Close a thread. Its agent process is stopped and its transcript is kept.
+
+It answers `{ thread, closed, reason, canceled_turns? }`. See [Thread setup](/protocol/thread-setup#closing).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -136,6 +172,8 @@ Close a thread.
 
 List threads in scope.
 
+It answers `{ threads, scope }`. `threads` holds this machine's thread views, then one row per thread this machine created on another device. `scope` says which threads were listed, and it's `workspace` by default. See [Thread setup](/protocol/thread-setup#naming-and-addressing).
+
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `all_scope` | boolean |  | Reach every workspace's threads. |
@@ -143,7 +181,9 @@ List threads in scope.
 
 ## thread_read
 
-Read a thread.
+Read a thread: its view, its transcript and its newest turn.
+
+It answers `{ address, thread, items, truncated, next_cursor?, turn?, wait? }`. See [Prompt turn](/protocol/prompt-turn#reading-a-turn).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -157,6 +197,8 @@ Read a thread.
 
 Change a thread's name or alias.
 
+It answers `{ thread }`, the thread view. See [Thread setup](/protocol/thread-setup#naming-and-addressing).
+
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `thread` | string | yes | Id, name, alias, or &lt;device&gt;/&lt;whole id&gt;. |
@@ -167,7 +209,9 @@ Change a thread's name or alias.
 
 ## harnesses
 
-List harnesses and available surfaces.
+List harnesses and available surfaces: the agents a machine can run.
+
+It answers `{ device, harnesses, rejected, reach_error?, relay_error? }`. See [Thread setup](/protocol/thread-setup#discovering-agents-and-models).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -177,6 +221,8 @@ List harnesses and available surfaces.
 
 List a harness's models.
 
+It answers `{ harness, default?, models }`. A harness that can't list its models answers `unsupported` and takes any model name. See [Thread setup](/protocol/thread-setup#discovering-agents-and-models).
+
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `harness` | string | yes | A harness id, as harnesses lists them. |
@@ -184,7 +230,9 @@ List a harness's models.
 
 ## fleet
 
-Read a fleet snapshot.
+Read a fleet snapshot: every thread on every reachable machine, with who started it.
+
+It answers `{ as_of, machines, nodes, roots, external }`. A machine that fails or doesn't answer within `timeout_ms` is a row marked unreachable, with its error. [fleet.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fleet.md) describes the snapshot.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -196,11 +244,15 @@ Read a fleet snapshot.
 
 List the devices available for threads.
 
+It answers `{ transport, devices, relay_error?, reach_error? }`, where each device is `{ name, state, local, relay, route? }` and `local` is this machine.
+
 No input fields.
 
 ## install
 
-Install the skill on a device.
+Install the skill on a device. Call it as `device(name).install()`.
+
+It answers `{ device, ok, head?, bun, shipped?, repository_unreachable?, detail? }`. `bun` says whether Bun is on that machine's `PATH`.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -210,4 +262,4 @@ Install the skill on a device.
 
 ## Agent wire frames
 
-The agent wire isn't an op. Its frames are listed in [Initialization](/protocol/initialization), [Prompt turn](/protocol/prompt-turn) and [Events](/protocol/events), and defined in [`scripts/src/driver/fap-spec.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
+The agent wire isn't an op. Its frames are listed in the [overview](/protocol/overview#agent-wire-shapes), [Initialization](/protocol/initialization), [Prompt turn](/protocol/prompt-turn) and [Events](/protocol/events), and defined in [`scripts/src/driver/fap-spec.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
