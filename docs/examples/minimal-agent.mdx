@@ -3,34 +3,46 @@ title: "A minimal agent"
 description: "A complete FAP agent in one file"
 ---
 
-FAP is the line protocol an agent speaks on stdin and stdout so a host can run it in the background. The reference repo tests its generic FAP driver against an agent that speaks only that wire, the way a third party would write one. Below is its core, with the test hooks for the conformance kit (covered at the end of this page) removed.
+This example builds a FAP agent from nothing. You write one file that echoes its prompt, a spec file that tells the host how to start it, and a script that runs a turn on it. It needs no model and no account, only the reference host from [Try it](/get-started/introduction#try-it).
 
-The full file is [`scripts/tests/support/fake-fap.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts). It also imports the kit's protocol module by a repo-relative path, so a copy placed outside the repo fails on every launch. The section below shows how to import it instead.
+An agent speaks the agent wire. The host writes one JSON object per line on the agent's stdin, and the agent writes its own back on stdout. Each object is called a frame.
+
+## The agent
+
+Save this as `echo-agent.ts`.
 
 ```ts
 #!/usr/bin/env bun
+// A complete FAP agent: frames in on stdin, frames out on stdout, logs on stderr.
 const emit = (frame: object): void => {
   process.stdout.write(`${JSON.stringify(frame)}\n`)
 }
+
+// Resume the conversation the previous process named, or start a new one.
 const session = process.env["FAP_SESSION"] ?? crypto.randomUUID()
 
-type Turn = { readonly steers: string[]; readonly abort: () => void; aborted: boolean }
+type Turn = { readonly steers: string[]; readonly stop: () => void; aborted: boolean }
 let active: Turn | undefined
 
 const run = async (id: string, message: string): Promise<void> => {
-  const { promise, resolve } = Promise.withResolvers<void>()
-  const turn: Turn = { steers: [], abort: resolve, aborted: false }
+  const { promise: stopped, resolve: stop } = Promise.withResolvers<void>()
+  const turn: Turn = { steers: [], stop, aborted: false }
   active = turn
   emit({ type: "ack", id, status: "active" })
   emit({ type: "session", id: session })
-  // ... do the work, resolve() when done ...
+
+  // The work. A real agent calls its model and tools here. This one waits half a second,
+  // so a steer or an abort has a running turn to land in.
+  await Promise.race([Bun.sleep(500), stopped])
+
   active = undefined
   if (turn.aborted) {
     emit({ type: "turn_ended", status: "interrupted" })
     return
   }
-  const text = `fap: ${message}${turn.steers.map((s) => ` steer: ${s}`).join("")}`
+  const text = `echo: ${message}${turn.steers.map((steer) => ` steer: ${steer}`).join("")}`
   emit({ type: "assistant", text })
+  emit({ type: "usage", input_tokens: 10, output_tokens: 5 })
   emit({ type: "turn_ended", status: "success", response: text })
 }
 
@@ -45,13 +57,16 @@ for await (const line of console) {
       void run(frame.id, frame.message)
       break
     case "steer": {
-      const applied = active !== undefined
-      if (applied) active.steers.push(frame.message)
-      emit({ type: "ack", id: frame.id, status: applied ? "applied" : "not_applied" })
+      const turn = active
+      if (turn !== undefined) turn.steers.push(frame.message)
+      emit({ type: "ack", id: frame.id, status: turn === undefined ? "not_applied" : "applied" })
       break
     }
     case "abort":
-      if (active) { active.aborted = true; active.abort() }
+      if (active !== undefined) {
+        active.aborted = true
+        active.stop()
+      }
       break
     default:
       emit({ type: "notice", text: `unknown frame ${line}` })
@@ -59,24 +74,113 @@ for await (const line of console) {
 }
 ```
 
-The host sends `hello`, `prompt`, `steer` and `abort` frames, one JSON object per line. Every turn ends with a `turn_ended` frame. A few more things to notice:
+The loop at the bottom handles the four frames a host sends.
 
-- stdout carries frames only. Logging goes to stderr.
-- The `session` frame lets the next process resume this conversation. That process gets the id back as `FAP_SESSION`, plus `FAP_SESSION_FILE` if the frame carried a `file`. Storing the conversation under that id is the agent's job.
-- Unknown frames get a `notice` instead of a crash.
+| The host sends | This agent |
+|---|---|
+| `hello` | Answers `ready` with the same `id`, which tells the host it can take a prompt. |
+| `prompt` | Answers `ack` with status `active`, names its session, does the work, reports the answer and its token usage, and ends the turn with `turn_ended`. |
+| `steer` | Adds the message to the running turn and answers `ack` with `applied`. With no turn running it answers `not_applied`. |
+| `abort` | Stops the work and ends the turn with status `interrupted`. |
 
-## Check it
+Three rules hold for any agent.
 
-The conformance kit checks a driver's mechanics: resume, interrupt, steer and recovery after a crash. It needs test hooks that a real agent doesn't have, so it runs against a stand-in: a small fake agent you write that speaks FAP and also implements the kit's protocol in [`scripts/src/conformance/protocol.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/conformance/protocol.ts).
+- stdout carries frames only. Write logs to stderr, which the host keeps and shows when the process exits early.
+- Every turn ends with one `turn_ended` frame, whether it succeeded, failed or was aborted.
+- The host stops the process by closing its stdin once no turn is queued, which ends the `for await` loop. The next turn starts a new process.
 
-Your stand-in speaks FAP and also records its facts to the file in `HARNESS_KIT_RECORD`. It honors `HARNESS_KIT_MODE` and `HARNESS_KIT_HOLD` too.
+That last rule is why the agent sends a `session` frame. The frame names the conversation, and the next process gets the id back in `FAP_SESSION` (and `FAP_SESSION_FILE`, if the frame carried a `file`). Storing the conversation under that id is the agent's job. This echo agent keeps no history, so it only carries the id forward.
 
-Import the kit's protocol module from the absolute path in `HARNESS_KIT_PROTOCOL`. The kit runs the file directly, so it needs a `#!/usr/bin/env bun` shebang and execute permission (`chmod +x my-stand-in.ts`).
+## The spec file
+
+A spec file tells the host how to launch the agent. Save this as `~/.config/omo-harness/drivers/echo.json`, with the real path to your file in `command`.
+
+```json
+{ "fap": 1, "id": "echo", "label": "Echo", "wire": "fap",
+  "command": ["bun", "/absolute/path/to/echo-agent.ts"],
+  "steer": true, "resume": true, "usage": "tokens" }
+```
+
+`id` is the name callers pass as `harness`. `steer` and `resume` say that this agent answers `steer` frames and picks up `FAP_SESSION`. [Spec files](/examples/spec-files) explains every field.
+
+## Run a turn
+
+Save this as `run.ts` and run it with `bun run.ts`.
+
+```js
+const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
+const fap = connect()
+
+const made = await fap.thread_create({ harness: "echo", prompt: "hi" })
+if (made.kind === "error") throw new Error(`${made.error.code}: ${made.error.message}`)
+
+const read = await fap.thread_read({ thread: made.thread.thread, wait_ms: 30_000 })
+console.log(read.turn.status, read.turn.response)
+
+await fap.thread_close({ thread: made.thread.thread })
+```
+
+It prints `success echo: hi`. If the create is refused because `echo` isn't a harness, call `fap.harnesses()` and read its `rejected` list, which names the spec file and the field at fault.
+
+On the agent's stdin and stdout, that turn read like this. Lines starting `>` are from the host and lines starting `<` are from the agent. The real ids are UUIDs, shortened here.
+
+```text
+> {"type":"hello","id":"h1","fap":1}
+< {"type":"ready","id":"h1"}
+> {"type":"prompt","id":"p1","turn_id":"t0001","message":"hi"}
+< {"type":"ack","id":"p1","status":"active"}
+< {"type":"session","id":"37adcf65-e468-4e66-a34b-f54c53e15db7"}
+< {"type":"assistant","text":"echo: hi"}
+< {"type":"usage","input_tokens":10,"output_tokens":5}
+< {"type":"turn_ended","status":"success","response":"echo: hi"}
+```
+
+One detail changes when the caller is itself an agent. A thread created from inside an omo session, or with a `parent`, gets a context paragraph in front of the first message of the conversation, followed by a blank line and then the caller's text. The paragraph says which thread started the agent. An agent that wants only the caller's words reads the text after the first blank line.
+
+## Check it with the conformance kit
+
+The reference repo ships a conformance kit, [`conformance.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/conformance.ts). It runs real threads through the host and checks the mechanics a caller relies on: a first turn, the session and its resume, a failing turn, interrupt, queue order, steer, structured output, usage, the ready signal and recovery after a crash.
+
+The kit can't run against a real agent, because it needs switches no real agent has, such as holding a turn open or failing on purpose. It runs against a stand-in instead: a test agent that speaks FAP the way yours does and also follows the kit's protocol in [`protocol.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/conformance/protocol.ts). A stand-in does three extra things.
+
+- It records its launch, each stdin line and its ready signal in the file `HARNESS_KIT_RECORD` names.
+- It honors the modes in `HARNESS_KIT_MODE`, such as `fail`, `hold` and `ignore_steer`, and the release file in `HARNESS_KIT_HOLD`.
+- It reports the kit's fixed token counts as its usage.
+
+[`fake-fap.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts) is a complete stand-in to copy. It's the agent on this page with those hooks added. Change one thing in your copy: the file imports the kit's protocol module by a path relative to the repo, which fails anywhere else. The kit hands every launch the module's absolute path in `HARNESS_KIT_PROTOCOL`, so import it from there.
+
+```ts
+const { recordLaunch, recordFact, modesOf, holdTurn, holdReply, FAIL_TEXT, KIT_USAGE } = await import(
+  process.env.HARNESS_KIT_PROTOCOL,
+)
+```
+
+Then run the kit with your spec file and your stand-in.
 
 ```sh
 bun ~/.agents/skills/omo-harness/scripts/conformance.ts --driver my-agent.json --binary my-stand-in.ts
 ```
 
-`--binary` replaces the first word of the spec's `command`, and the remaining words are still passed as its arguments. The kit prints one line per clause (C01 to C15), each `pass`, `fail` or `not_claimed`, and exits 1 on any `fail`.
+`--binary` replaces the first word of the spec's `command`, and the remaining words are still passed as its arguments. The kit runs the file directly, so it needs a `#!/usr/bin/env bun` first line and execute permission (`chmod +x my-stand-in.ts`).
 
-A clause the spec doesn't claim reads `not_claimed`, for example steer without `"steer": true`.
+The kit prints one line per clause, C01 to C15, each `pass`, `fail` or `not_claimed`, and exits 1 on any `fail`. This is its output for `fake-fap.ts` under a spec that claims `steer` and `resume`, with the ids cut short.
+
+```text
+C01-FIRST pass answered "fap: conformance first 97f52d46..."
+C02-REF pass the ref was stored while the turn was still running
+C03-RESUME pass the second launch carries 52c5514a...
+C04-ERROR pass the harness's own failure text is the turn's error
+C05-INTERRUPT pass the running turn stopped and the queued turn ran once with no survivors
+C06-FIFO pass one runner ran both turns in slot order
+C07-STEER pass the steer reached the running turn once
+C08-LATE pass a late or declined steer ran as exactly one turn in its slot
+C09-JSON pass the last block wins and an invalid one is an error
+C10-USAGE pass usage {"input_tokens":10,"output_tokens":5,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":15}
+C11-READY pass the prompt followed the ready signal
+C12-END pass the result followed the finish replies
+C13-LOST pass the cut turn is lost and the next one ran
+C14-SEQ pass seq 1..8 across the restart
+C15-ENV not_claimed the driver scrubs no names
+```
+
+`not_claimed` marks a clause the spec doesn't claim. C07 reads `not_claimed` for a spec without `"steer": true`.
