@@ -3,36 +3,124 @@ title: "TypeScript"
 description: "The reference SDK"
 ---
 
-The reference SDK ships with [omo-harness](https://github.com/sisyphuslabs/omo-harness-skill). It has no runtime dependencies, and Bun 1.4 runs it straight from the `.ts` sources.
+The reference SDK ships with [omo-harness](https://github.com/sisyphuslabs/omo-harness-skill), the reference host. It has no runtime dependency, and Bun 1.4 or newer runs it straight from the `.ts` sources, so there's nothing to build and no package to install from a registry.
 
-Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`. Calls don't throw for a refusal, so check `kind` first. A call throws only for a corrupt state file or a bug, and `events()` is the exception: it throws the refusal when the thread can't be found or followed. `next_action` names the call that fixes the problem.
+## Install
+
+Clone the host and link it at the path the examples import from.
+
+```sh
+gh repo clone sisyphuslabs/omo-harness-skill ~/.omo-harness-skill-src
+mkdir -p ~/.agents/skills
+ln -sfn ~/.omo-harness-skill-src ~/.agents/skills/omo-harness
+```
+
+## Connect and call
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
 const fap = connect()
-const made = await fap.thread_create({ harness: "agy", prompt: "hi" })
+
+const made = await fap.thread_create({ harness: "claude", prompt: "hi" })
 if (made.kind === "error") throw new Error(`${made.error.code}: ${made.error.next_action}`)
+
+const read = await fap.thread_read({ thread: made.thread.thread, wait_ms: 120_000 })
+console.log(read.turn.status, read.turn.response)
 ```
 
-| Option | Effect |
+`connect()` returns a client. `harness` names the agent to run, and `harnesses()` lists the ids this machine has. The module also exports `harness`, a client made once at import with no options.
+
+## Answers and errors
+
+Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`. Calls don't throw for a refusal, so check `kind` first. `next_action` names the call that fixes the problem.
+
+A call throws only for a corrupt state file or a bug. The event streams are the exception. `events()` throws when the thread can't be found or followed, and the error it throws is a `Refusal` whose `body` holds the same `{ code, message, next_action?, details? }`.
+
+```js
+const { Refusal } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
+try {
+  for await (const event of fap.events({ thread: "no-such-thread", until_idle: true })) console.log(event.kind)
+} catch (error) {
+  if (error instanceof Refusal) console.error(error.body.code, error.body.message)
+  else throw error
+}
+```
+
+## The client
+
+| Member | What it does |
 |---|---|
-| `connect({ env, home })` | run against another environment |
-| `connect({ pipes })` | supply your own pipe providers (objects with `name`, `private` and `open(device)` that return a two-way line pipe to a machine), which are asked first when a call goes to another machine |
-| `connect({ tools })` | inside an omo session, run `omo` threads through the session's thread tools instead of the omo CLI |
+| `thread_create`, `thread_send`, `thread_read`, `thread_list`, `thread_interrupt`, `thread_retract`, `thread_set_model`, `thread_set_reasoning`, `thread_rename`, `thread_close` | The thread calls. [Schema](/protocol/schema) lists each one's parameters. |
+| `harnesses()`, `models({ harness })` | The agents this machine can run, and one agent's models. |
+| `events(params)` | An async iterator of a thread's events. See [Events](/protocol/events#reading-events). |
+| `subscribe(params)` | The same stream with a cursor as its first value, for resuming after a drop. |
+| `watch_all(signal?)` | An async iterator of `{ name, event }` for every thread, until `signal` aborts. |
+| `device(name)` | A client whose calls run on that machine. `device("local")` is `here`. |
+| `here` | This machine's client. The top-level calls are its calls. |
+| `devices()` | The machines a thread can be placed on. |
+| `fleet(params)`, `fleet_events(params)` | Every thread on every reachable machine, as one snapshot or as a stream of changes. |
+| `call(op, params)` | Runs any op by its name, internal ones included. |
+| `threadPort()` | `{ list, read, send }` in the shape omo's relay helpers take. |
+| `settings` | The options as they resolved. |
+| `close()` | Stops this client's calls under way and its subscriptions. |
 
-`OMO_HARNESS_DRIVERS` adds folders of spec and driver files, which are read after `~/.config/omo-harness/drivers`. `OMO_HARNESS_STATE` moves the state folder, which defaults to `~/.local/state/omo-harness`.
+A device client has `harnesses`, `models`, the `thread_*` calls, `events`, `install`, `call` and `name`.
 
-`OMO_HARNESS_LINK_STRICT=1` passes every parameter and result of a local call through JSON, so a local test sees what a remote caller would.
+## Options
 
-It doesn't affect this machine's part of `fleet_events` (a stream of fleet changes) and `watch_all` (which follows every thread), because those read this machine's threads directly instead of going through the local link, the in-process route every other local call takes. The routes are described in [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md).
+`connect(options)` takes these. All are optional.
 
-The same calls are available from a shell:
+| Option | Default | Effect |
+|---|---|---|
+| `state_dir` | `$OMO_HARNESS_STATE`, else `~/.local/state/omo-harness` | Where threads are kept. |
+| `workspace` | `$OMO_HARNESS_WORKSPACE`, then the session's folder inside an omo session, then the current folder | New threads run here, and only its threads are visible unless a call passes `all_scope: true`. |
+| `bins` | `{}` | A binary per harness id, used ahead of what the driver finds on `PATH`. |
+| `home` | The user's home | Where `~/.config/omo-harness` is looked up. |
+| `env` | `process.env` | The environment every agent this client starts gets. |
+| `pipes` | None | Your own pipe providers, asked first when a call goes to another machine. A provider is an object with `name`, `private` and `open(device)`, and `open` returns a two-way line pipe to that machine. See [Another machine](/examples/another-machine#your-own-transport). |
+| `tools` | None | Inside an omo session, the eval cell's `tool` object. With it, threads of the `omo` harness run through the session's thread tools, where they'd otherwise go through the omo CLI. |
+| `skill_roots` | `$OMO_HARNESS_SKILL_ROOTS`, else omo's skill folders | Folders whose skills are handed to a new agent. |
+| `memory_root` | `$OMO_HARNESS_MEMORY_ROOT`, else `~/.omo/memory/agents` | Where omo keeps per-project memory. |
+
+The last two matter only to callers that are omo sessions. A ninth option, `handed_env`, is set by the host's own command line when a call arrives from another machine.
+
+## Environment variables
+
+A client reads these from its environment, which is `process.env` or the `env` you passed.
+
+| Variable | Effect |
+|---|---|
+| `OMO_HARNESS_STATE` | Moves the state folder. |
+| `OMO_HARNESS_WORKSPACE` | Names the workspace. |
+| `OMO_HARNESS_DRIVERS` | Adds folders of spec and driver files, as a path list. They're read after `~/.config/omo-harness/drivers`. |
+| `OMO_HARNESS_TRANSPORT` | `hc` or `ssh`. Forces how other machines are reached. |
+| `OMO_HARNESS_LINK` | `exec` keeps every call to another machine on the per-call route. `pipe` requires a pipe and refuses the call when none can be held. |
+| `OMO_HARNESS_LINK_STRICT` | `1` passes every parameter and result of a local call through JSON, so a local test sees what a remote caller would. |
+| `OMO_HARNESS_KILL_AFTER_MS` | How long an interrupted turn may take before its process group is killed. Default 10000. |
+
+`OMO_HARNESS_LINK_STRICT` has one gap. It doesn't reach this machine's part of `fleet_events` and `watch_all`, because those two streams read this machine's threads directly. Every other local call goes through the local link, the in-process route, which is where the JSON pass happens. The routes are described in [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md).
+
+## Other exports
+
+| Export | What it is |
+|---|---|
+| `eventLine(event)` | The one-line form of an event that the watch command prints. |
+| `LEVELS`, `PRESETS` | The reasoning levels and permission presets, as lists. |
+| `op_list()` | Every op with its `name`, `description`, input schema, `access`, `retry` and `internal`. The command line and the MCP server are built from it. |
+| `Refusal` | The error class `events()` throws. |
+| `release_watches()` | Lets a process that stops on a signal end its streams' watch counts at once. |
+| Types | `ConnectOptions`, `ThreadView`, `TurnView`, `Receipt`, `ThreadEvent`, `ErrorCode`, `PipeProvider`, `Pipe` and the rest of the call and answer types. |
+
+[sdk.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/sdk.md) is the full reference.
+
+## Without TypeScript
+
+The same calls are available from a shell. `cli.ts call` takes a call's parameters as JSON on stdin and prints the JSON answer.
 
 ```sh
-echo '{"harness":"agy","prompt":"hi"}' | bun ~/.agents/skills/omo-harness/scripts/cli.ts call thread_create
+echo '{"harness":"claude","prompt":"hi"}' | bun ~/.agents/skills/omo-harness/scripts/cli.ts call thread_create
 ```
 
-The SDK lives in [`scripts/sdk.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/sdk.ts) and the CLI in [`scripts/cli.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/cli.ts).
+`bun cli.ts mcp` serves them as MCP tools. The SDK lives in [`scripts/sdk.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/sdk.ts) and the CLI in [`scripts/cli.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/cli.ts).
 
 <Note>Planned. SDKs in other languages.</Note>
-
