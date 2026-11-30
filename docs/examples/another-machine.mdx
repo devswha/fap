@@ -3,28 +3,94 @@ title: "Another machine"
 description: "Run a thread on a build box"
 ---
 
-To run a thread on another machine, start from `device(name)`. Every call on that device client runs on that machine. Its threads are addressed as `<device>/<whole-id>`, which needs the full thread UUID, not a prefix or name.
+To run a thread on another machine, start from `device(name)`. It returns a client with the same calls, and every call on it runs on that machine. This example runs a test suite on a machine named `build-box`.
+
+## Before you start
+
+Your machine needs a way to reach the other one. The simplest is ssh. The device name is the ssh host, so an alias from `~/.ssh/config` works, and the login must not ask for a password.
+
+The other machine needs Bun and omo-harness at `~/.agents/skills/omo-harness`. You can put it there from your side.
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
 const fap = connect()
+console.log(await fap.device("build-box").install())
+```
+
+`devices()` lists the machines the SDK knows. Under ssh it shows only this machine and the devices of your omo account, yet any host ssh can log in to works as a device name.
+
+## Run the thread
+
+```js
 const box = fap.device("build-box")
 
 const made = await box.thread_create({ harness: "codex", prompt: "Run the full test suite and report failures" })
+if (made.kind === "error") throw new Error(`${made.error.code}: ${made.error.message} ${made.error.next_action ?? ""}`)
 // made.prompt.watch_command follows the turn from this machine
 // made.prompt.remote_result_path names result.json on the build box
 
 const read = await fap.thread_read({ thread: `build-box/${made.thread.thread}`, wait_ms: 600_000 })
+console.log(read.turn.status, read.turn.response)
 ```
 
-Call `devices()` to list the machines you can reach.
+A thread on another machine is addressed as `<device>/<whole-id>`. That form needs the full thread id. A prefix or a name after the device answers `not_found`.
 
-A call that fails with `device_unavailable` keeps the thread and says when the machine last answered.
+The receipt differs from a local one in two fields. `watch_command` still runs on your machine and follows the turn through the link. `remote_result_path` names a file on the build box, which a file watcher on your machine can't see, so wait with the watch command or with `wait_ms`.
 
-Its `details.link.phase` is `not_reached` when the call can't have run, or `unanswered` when it may have run. After an unanswered write, read the thread before you call again, because writes are never sent twice.
+## When a call fails
+
+A call that can't get through answers `device_unavailable`. The thread is kept, the error says when the machine last answered, and `details.link.phase` says how far the call got.
+
+| `details.link.phase` | Meaning | What to do |
+|---|---|---|
+| `not_reached` | The call can't have run. | Retry it. |
+| `unanswered` | The call was sent and no answer came back. It may have run. | Read the thread before you call again. |
+
+The difference matters for calls that change something. A write is never sent twice, so after an unanswered `thread_send` or `thread_create`, read the thread first. [Errors](/protocol/errors#link-failure-reasons) lists every reason.
+
+## How a call gets there
+
+The SDK picks a route to each machine, in this order.
+
+1. A provider you passed to `connect({ pipes })`, as described below.
+2. A command configured for the machine in `~/.config/omo-harness/links.json`.
+3. ssh, when ssh is the transport. It is when `OMO_HARNESS_TRANSPORT=ssh` is set, or when `ssh` is on `PATH` and `hc` isn't.
+4. herdr-core (`hc`), a terminal multiplexer that runs one remote command per call.
+
+The first three hold one pipe open to `cli.ts link serve` on the other machine, and every call rides it. A `links.json` entry covers a machine plain ssh doesn't reach as it is, such as one on another port.
+
+```json
+{
+  "build-box": { "pipe": ["ssh", "-p", "2222", "build-box", "$HOME/.bun/bin/bun $HOME/.agents/skills/omo-harness/scripts/cli.ts link serve"] }
+}
+```
+
+The full order and its edge cases are in [Other machines](/protocol/link#routes) and [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md).
 
 ## Your own transport
 
-Without a provider, a call reaches another machine over a command in `~/.config/omo-harness/links.json`, then ssh when ssh is the transport, then herdr-core (the `hc` terminal tool), which runs one remote command per call instead of holding a pipe. The full order is in [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md). To bring your own route, pass a provider to `connect({ pipes })`. Providers are asked first, in order, for each machine. A provider is an object with `name`, `private` and `open`. Its `open(device)` resolves to a `Pipe` that carries whole lines to `cli.ts link serve` on the far side.
+To bring a route the SDK doesn't ship, pass a provider to `connect({ pipes })`. Providers are asked first, in order, for each machine.
 
-For a machine it doesn't serve, `open` resolves to `undefined`. While the route is being chosen, that passes the choice on to the next option. On a later open it fails the call with `device_unavailable` and reason `not_served`, before anything is written. Set `private: true` only when the pipe reaches that one machine alone. A client made with `connect({ env })` refuses a pipe that isn't private, with `unsupported` and reason `env_not_private`. The tests in [link-provider.test.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/link-provider.test.ts) run the full link kit through such a provider.
+```ts
+type PipeProvider = {
+  name: string
+  private: boolean
+  open(device: string): Promise<Pipe | undefined>
+}
+
+type Pipe = {
+  write(line: string): Promise<void>   // resolves once the whole line is written
+  lines: AsyncIterable<string>         // each complete line from the far end, without its newline
+  close(): Promise<void>
+  ended: Promise<Exit | undefined>     // settles once the pipe has ended
+  hold?(busy: boolean): void           // told whether a call or a subscription waits on the pipe
+}
+```
+
+A provider follows three rules.
+
+- `open(device)` resolves to a `Pipe` that carries whole lines to the far side. The far side runs `cli.ts link serve`, with its stdin and stdout as the pipe.
+- For a machine it doesn't serve, `open` resolves to `undefined`. While the route is being chosen, that passes the choice on to the next option. On a later open it fails the call with `device_unavailable` and reason `not_served`, before anything is written.
+- Set `private: true` only when the pipe reaches that one machine alone. A client made with `connect({ env })` hands its values to the far end inside the call frames, so it refuses a pipe that isn't private, with `unsupported` and reason `env_not_private`.
+
+The tests in [link-provider.test.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/link-provider.test.ts) run the full link kit through such a provider, and [Link frames](/examples/link-frames) shows what travels on the pipe.
