@@ -560,7 +560,7 @@ These are the codes the calls on this page can return. Every error carries `mess
 | `message_too_large` | `thread_send`, `thread_create` with `prompt` | The message is over 32768 bytes. | Put the long text in a file and name the file. |
 | `idempotency_conflict` | A keyed send or create | The key was used before with other arguments. | Use a new key, or repeat with the first arguments. |
 | `expected_turn_mismatch` | `thread_send` with `expected_turn_id` | That id isn't the running turn. | Read the thread and send again. |
-| `unsupported` | A steer, `events()`, a link | The harness lacks steer, the thread is a tools `omo` thread with no event stream, the far end speaks another link version (`link_version`), or no `hc` or `ssh` can reach a machine. | Follow `next_action`, for example send `follow_up` instead of `steer`, or update the skill. |
+| `unsupported` | A steer, `events()`, a link | The harness lacks steer, the thread is a tools `omo` thread with no event stream, the far end speaks another link version (`link_version`), or no `hc` or `ssh` can reach a machine. | Follow `next_action`, for example send `follow_up` instead of `steer`, or update omo-harness. |
 | `closed` | A send or watch | The thread is closing or archived. | Create a new thread. |
 | `driver_changed` | A send | The spec or driver file changed since the thread was created. | Restore the file or create a new thread. |
 | `device_unavailable` | A device send, read or watch | Another machine didn't answer. `details.reason` says why, for example `delivery_unknown` or `cursor_unknown`. | Read the thread before anything else. For `cursor_unknown`, subscribe again with `from_seq`, `from_turn` or `replay`. |
@@ -585,9 +585,9 @@ The agent wire constant is `FAP_VERSION = 1` in [fap-spec.ts](https://github.com
 
 ### Version negotiation
 
-On the link, the caller sends `hello { versions: [1] }` before any other frame. A host that answers with another link version is refused as `unsupported` with reason `link_version`, and no call is sent. Update the skill on both machines.
+On the link, the caller sends `hello { versions: [1] }` before any other frame. A host that answers with another link version is refused as `unsupported` with reason `link_version`, and no call is sent. Update omo-harness on both machines.
 
-A skill from before the pipe route has no `link serve`, and the caller falls back to the per-call route for that machine. A call to an op the host's `hello` didn't list is refused as `unsupported` before anything is sent.
+A host from before the pipe route has no `link serve`, and the caller falls back to the per-call route for that machine. A call to an op the host's `hello` didn't list is refused as `unsupported` before anything is sent.
 
 ### Unknown frames and fields
 

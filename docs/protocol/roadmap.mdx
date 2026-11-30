@@ -328,7 +328,7 @@ On the pipe route, a line that isn't a frame, or carries a key no frame has, clo
 
 A call's parameters refuse unknown fields with `invalid_arguments`, because every op's schema sets `additionalProperties: false`. An op the host's `hello` didn't list is refused `unsupported` before anything is sent, with `details.host_revision`.
 
-A skill from before the pipe route has no `link serve`. The caller records `old_skill` and uses the per-call route for ten minutes, unless `OMO_HARNESS_LINK=pipe` is set, which refuses with `link_serve_missing`.
+A host from before the pipe route has no `link serve`. The caller records `old_skill` and uses the per-call route for ten minutes, unless `OMO_HARNESS_LINK=pipe` is set, which refuses with `link_serve_missing`.
 
 <Note>Planned. A generic ACP wire. Whether it targets ACP v1 or v2 is still an open question (see below).</Note>
 

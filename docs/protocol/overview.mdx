@@ -434,13 +434,13 @@ The agent wire is forgiving. A stdout line that isn't JSON is ignored, a frame w
 
 The link is strict. Its caller sends `hello` with `versions: [1]` and the host answers `link: 1`.
 
-A host that speaks only another link version answers `unsupported` with reason `link_version`, and no call is sent. Update the skill on both machines.
+A host that speaks only another link version answers `unsupported` with reason `link_version`, and no call is sent. Update omo-harness on both machines.
 
 A link line with an unknown key, an unknown method, or one that isn't JSON-RPC 2.0 is no frame. The host closes the pipe without dispatching it, and does the same for a non-increasing id, a frame before `hello`, or a second `hello`.
 
 The host's `hello` also lists its `ops`. A call to an op not in that list is refused `unsupported` with `details.host_revision`, before anything is sent.
 
-A skill from before the pipe route has no `link serve`. The caller records `old_skill` and serves that machine on the per-call route for ten minutes.
+A host from before the pipe route has no `link serve`. The caller records `old_skill` and serves that machine on the per-call route for ten minutes.
 
 <Note>Planned. The `old_skill` fallback is temporary and will become an `unsupported` refusal with reason `link_serve_missing`.</Note>
 

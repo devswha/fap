@@ -71,7 +71,7 @@ These keys are the ones the sources name. Others may appear.
 | `details.path`, `details.needs` | | no | For `invalid_arguments` on a `json_schema`: where the schema breaks the strict rules and what it needs. |
 | `details.unknown`, `details.accepted` | lists of strings | no | For `invalid_arguments` on an unknown parameter: the names that were refused and the names the call takes. |
 | `details.harnesses` | list of strings | no | For `invalid_arguments` on a missing or unknown `harness`: the harness ids that machine has. |
-| `details.op`, `details.host_revision` | | no | For an op the far machine's `hello` didn't list. `host_revision` is `null` when that skill reported none. |
+| `details.op`, `details.host_revision` | | no | For an op the far machine's `hello` didn't list. `host_revision` is `null` when that host reported none. |
 | `details.recorded_host_id`, `details.reported_host_id` | string | no | For `host_changed`: the id on record and the one the machine reports now. |
 
 ## Error codes
@@ -108,9 +108,9 @@ A `not_reached` call can't have run. An `unanswered` call was sent and no whole 
 |---|---|---|---|
 | `delivery_unknown` | `device_unavailable` | A call that changes something was sent and never answered. It may have run. | Read the thread (`thread_read`, or `thread_list` for a create) before anything else. A repeat with the same `idempotency_key` and arguments answers the first call's result. |
 | `hello_failed` | `device_unavailable` | The far end didn't answer `hello`. Nothing was sent. | Check the machine with `devices()`, update it with `device(name).install()`, call again. |
-| `link_serve_missing` | `unsupported` | The skill there has no `link serve` and the per-call route may not serve it. Nothing was sent. | `device(name).install()`, then call again. |
+| `link_serve_missing` | `unsupported` | The host there has no `link serve` and the per-call route may not serve it. Nothing was sent. | `device(name).install()`, then call again. |
 | `no_pipe` | `unsupported` | `OMO_HARNESS_LINK=pipe` is set and no pipe can be held. Nothing was sent. | Pass a provider to `connect({ pipes })`, configure `links.json`, use ssh, or unset `OMO_HARNESS_LINK`. |
-| `link_version` | `unsupported` | The far end speaks another link version. Nothing was sent. | Update the skill on both machines. |
+| `link_version` | `unsupported` | The far end speaks another link version. Nothing was sent. | Update omo-harness on both machines. |
 | `links_invalid`, `program_missing` | `unsupported` | `links.json` can't be read for that machine, or its program isn't on `PATH`. Nothing was sent. | Fix the entry, or install the program. |
 | `not_served` | `device_unavailable` | A provider passed to `connect({ pipes })` serves nothing for that machine. Nothing was sent. | Pass one that serves it. |
 | `env_not_private` | `unsupported` | A client made with `connect({ env })` met a pipe that isn't private. Nothing was sent. | Connect without `env` for that machine, or use a private pipe. |
@@ -305,11 +305,11 @@ On the pipe route, the caller sends `{ versions: [1] }` and the host answers wit
 
 The pipe route is strict about unknown input. A line that doesn't parse as a known frame, or carries a key no frame defines, is rejected. The host closes the pipe without dispatching it on such a line, on an id that doesn't increase, on a frame before `hello`, or on a second `hello`.
 
-A skill from before the pipe route has no `link serve`. The caller falls back to the per-call route and records `old_skill`, unless `OMO_HARNESS_LINK=pipe` is set, in which case it's `unsupported` with `link_serve_missing`.
+A host from before the pipe route has no `link serve`. The caller falls back to the per-call route and records `old_skill`, unless `OMO_HARNESS_LINK=pipe` is set, in which case it's `unsupported` with `link_serve_missing`.
 
-<Note>Planned. One release before the older-skill fallback is removed, it becomes the `link_serve_missing` refusal for every caller.</Note>
+<Note>Planned. One release before the older-host fallback is removed, it becomes the `link_serve_missing` refusal for every caller.</Note>
 
-A skill from before the handshake answers `hello` with `unsupported` and `next_action: device("<name>").install()`. An op the far `hello` didn't list is refused as `unsupported` with `details.op` and `details.host_revision`, before anything is sent.
+A host from before the handshake answers `hello` with `unsupported` and `next_action: device("<name>").install()`. An op the far `hello` didn't list is refused as `unsupported` with `details.op` and `details.host_revision`, before anything is sent.
 
 ## Worked example
 

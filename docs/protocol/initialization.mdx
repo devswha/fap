@@ -145,11 +145,11 @@ The reply's `result` is the `hello` call's answer without `kind`.
 | `jsonrpc` | string | yes | always `"2.0"` |
 | `id` | number | yes | the id of the `hello` request |
 | `result.link` | number | yes | the link version, `1` |
-| `result.ops` | list of strings | yes | every call the skill on that host answers |
+| `result.ops` | list of strings | yes | every call that host answers |
 | `result.access` | string | yes | always `"full"` |
 | `result.preset_ceiling` | string | yes | always `"full-access"` |
-| `result.host_id` | string | no | the id kept in `<state_dir>/host.json`; absent from a host whose skill predates it |
-| `result.skill_head` | string | no | the commit the host's skill is checked out at |
+| `result.host_id` | string | no | the id kept in `<state_dir>/host.json`; absent from an older host that predates it |
+| `result.skill_head` | string | no | the commit the host's omo-harness checkout is at |
 
 The `Hello` type is in [link.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/link.ts), and the op list comes from [catalog.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/ops/catalog.ts).
 
@@ -238,10 +238,10 @@ Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, mes
 | Code | When | Why | What to do |
 |---|---|---|---|
 | `device_unavailable` (reason `hello_failed`) | The far end didn't answer `hello` | The pipe didn't start or its process ended, `hello` passed its 30 s deadline, or the answer wasn't a valid hello. Nothing was sent | Check the machine with `devices()`, update it with `device(name).install()`, call again |
-| `unsupported` (reason `link_version`) | The host offers only a link version the caller doesn't speak | The far end speaks another link version. Nothing was sent | Update the skill on both machines |
-| `unsupported` (reason `link_serve_missing`) | The skill there has no `link serve` and `OMO_HARNESS_LINK=pipe` is set, or there's no `hc` or `ssh` to fall back on | The per-call route may not serve it. Nothing was sent | Run `device(name).install()`, then call again |
-| `unsupported` (op not in `ops`) | A call names an op the host's `hello` didn't list | The skill there is older; `details` gives `op` and `host_revision` | Run `device("<name>").install()` |
-| `unsupported` (answer to `hello`) | A skill from before the handshake is asked `hello` | It has no handshake | Run `device("<name>").install()` |
+| `unsupported` (reason `link_version`) | The host offers only a link version the caller doesn't speak | The far end speaks another link version. Nothing was sent | Update omo-harness on both machines |
+| `unsupported` (reason `link_serve_missing`) | The host there has no `link serve` and `OMO_HARNESS_LINK=pipe` is set, or there's no `hc` or `ssh` to fall back on | The per-call route may not serve it. Nothing was sent | Run `device(name).install()`, then call again |
+| `unsupported` (op not in `ops`) | A call names an op the host's `hello` didn't list | The host there is older; `details` gives `op` and `host_revision` | Run `device("<name>").install()` |
+| `unsupported` (answer to `hello`) | A host from before the handshake is asked `hello` | It has no handshake | Run `device("<name>").install()` |
 | `device_unavailable` (reason `host_changed`) | `hello` reports a host id other than the recorded one | Another machine answers to that name. Nothing was sent | Confirm the machine, remove `<state_dir>/links/<device>.json`, call again |
 | `device_unavailable` (reason `link_closed`) | `hello` is asked on a link that was closed | The link refuses everything after `close()`, phase `not_reached` | Call again through a link that's open |
 | Turn ends `error` | A terminal agent's bridge refuses the turn before it's ready | The error text follows `the harness exited with code 1 before it was ready:` | Read `turn.error` and stderr; fix the agent or its spec |
@@ -266,7 +266,7 @@ On the link, the rules are strict. A line that reads as none of the frames, or c
 
 Version negotiation is done in `hello`. The caller lists the versions it speaks, and a host that offers only a version the caller lacks is answered `unsupported` with reason `link_version` before any call goes out.
 
-A skill from before the pipe route prints its usage on stderr, writes nothing on stdout and exits with code 2. The caller records `old_skill`, serves that machine on the per-call route, and doesn't try the pipe again for ten minutes. A skill from before the handshake yields `{ legacy: true }` from `hello` and has no op list, so its calls are sent and its own `Unknown call "<op>".` answer becomes an `unsupported` refusal.
+A host from before the pipe route prints its usage on stderr, writes nothing on stdout and exits with code 2. The caller records `old_skill`, serves that machine on the per-call route, and doesn't try the pipe again for ten minutes. A host from before the handshake yields `{ legacy: true }` from `hello` and has no op list, so its calls are sent and its own `Unknown call "<op>".` answer becomes an `unsupported` refusal.
 
 <Note>Planned. The `old_skill` fallback is temporary. One release before it is removed, it becomes the `unsupported` refusal with reason `link_serve_missing`.</Note>
 

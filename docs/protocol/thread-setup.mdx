@@ -68,7 +68,7 @@ This is the row of an agent attached with a spec file, which has one surface, `d
 | `harnesses` | list of objects | yes | One row per agent. |
 | `harnesses[].id` | string | yes | The id you pass as `harness` to `thread_create`. |
 | `harnesses[].label` | string | yes | A human name. |
-| `harnesses[].origin` | `builtin` or `external` | yes | Built into the skill, or loaded from a spec or driver file. |
+| `harnesses[].origin` | `builtin` or `external` | yes | Built into the host, or loaded from a spec or driver file. |
 | `harnesses[].capabilities` | object | yes | What the first available surface offers: `steer`, `resume` and `fork` (booleans), `structured_output` (`native` or `prompted`), `usage` (`tokens`, `tokens+cost` or `none`), the `presets` and `reasoning` levels it accepts, `handover`, `models` (`listed` or `free`) and `placement` (`local` or `relay`). |
 | `harnesses[].default_model` | string | no | The model used when you don't name one. |
 | `harnesses[].binary` | string or null | yes | The agent's own binary, never the interpreter or bridge. `null` when it wasn't found. |
@@ -571,7 +571,7 @@ The call surface is strict about fields. `thread_create`, `thread_rename` and `t
 
 Between machines, the pipe route is strict too. A line that reads as no frame, or carries a key no frame has, is no frame, and the host closes the pipe without dispatching it. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
 
-Versions are negotiated by the link's `hello`. The caller sends the versions it speaks, and a host that offers only another version answers `unsupported` with reason `link_version`, before any call is sent. Update the skill on both machines.
+Versions are negotiated by the link's `hello`. The caller sends the versions it speaks, and a host that offers only another version answers `unsupported` with reason `link_version`, before any call is sent. Update omo-harness on both machines.
 
 A call to an op the host's `hello` didn't list is refused before it's sent. It answers `unsupported` with `details: { op, host_revision }` and `next_action: device("<name>").install()`.
 

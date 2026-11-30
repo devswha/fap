@@ -133,11 +133,11 @@ The answer is the `hello` call's answer without `kind`.
 |---|---|---|---|
 | `id` | number | yes | The id of the `hello` request. |
 | `result.link` | number | yes | The link version the host speaks, `1`. |
-| `result.ops` | string[] | yes | Every call the skill on that machine answers. |
+| `result.ops` | string[] | yes | Every call that machine answers. |
 | `result.access` | string | yes | Always `"full"` today. |
 | `result.preset_ceiling` | string | yes | Always `"full-access"` today. |
-| `result.host_id` | string | no | The id the host keeps in `<state_dir>/host.json`. Absent from a host whose skill predates it. |
-| `result.skill_head` | string | no | The commit the host's skill is checked out at. |
+| `result.host_id` | string | no | The id the host keeps in `<state_dir>/host.json`. Absent from an older host that predates it. |
+| `result.skill_head` | string | no | The commit the host's omo-harness checkout is at. |
 
 <Note>Planned. `access` and `preset_ceiling` are reported, but no route checks a call against them yet.</Note>
 
@@ -458,12 +458,12 @@ sequenceDiagram
 | `device_unavailable`, reason `cursor_unknown` | A subscription was lost before its cursor came back | It named no start of its own | Subscribe again with `from_seq`, `from_turn` or `replay`. |
 | `device_unavailable`, reason `aborted` | The caller's signal or its client's `close()` stopped the call | The caller asked to stop | A write stopped after its line went out is answered as `delivery_unknown`; read the thread. |
 | `device_unavailable`, reason `link_closed` | A call, `hello` or subscription comes after `close()` | The link is closed | Call again through a link that's open; its route is chosen again. |
-| `unsupported`, reason `link_version` | The far end speaks another link version | No shared version in `hello` | Update the skill on both machines. |
-| `unsupported`, reason `link_serve_missing` | The skill there has no `link serve` and the per-call route may not serve it | It predates the pipe route | Run `device(name).install()`, then call again. |
+| `unsupported`, reason `link_version` | The far end speaks another link version | No shared version in `hello` | Update omo-harness on both machines. |
+| `unsupported`, reason `link_serve_missing` | The host there has no `link serve` and the per-call route may not serve it | It predates the pipe route | Run `device(name).install()`, then call again. |
 | `unsupported`, reason `no_pipe` | `OMO_HARNESS_LINK=pipe` and no pipe can be held | No provider, `links.json` entry or ssh reaches it | Pass a provider, configure `links.json`, use ssh, or unset `OMO_HARNESS_LINK`. |
 | `unsupported`, reason `links_invalid` or `program_missing` | `links.json` can't be read, or its program isn't on `PATH` | The configuration is wrong | Fix the entry, or install the program. |
 | `unsupported`, reason `env_not_private` | A client made with `connect({ env })` meets a pipe that isn't private | Handed values would leave the machine's pipe | Connect without `env`, or use a private pipe. |
-| `unsupported`, with `details.op` and `details.host_revision` | The op isn't in the host's `hello.ops` | The skill there is older. `host_revision` is `null` when the host reported no commit | Run `device(name).install()`. |
+| `unsupported`, with `details.op` and `details.host_revision` | The op isn't in the host's `hello.ops` | The host there is older. `host_revision` is `null` when the host reported no commit | Run `device(name).install()`. |
 | RPC error code `1` | The request failed on the host with an error of its own | Not a refusal, a host error | The caller turns it into `device_unavailable` with the error in `details.output`; the pipe keeps serving. |
 | RPC error code `2` | The host read the request after its goodbye | It ran none of it | The caller sends it once more on a fresh pipe, write or read. |
 
@@ -475,7 +475,7 @@ There are two version fields on this route. The caller lists `versions` in its `
 
 A host that offers only another link version answers `unsupported` with reason `link_version`, and no call is sent. Conformance clause L05 checks this with a host that offers only link 2.
 
-A skill from before the handshake answers `hello` with `unsupported`, and the link treats it as `{ legacy: true }`. A skill from before the pipe route prints its usage, exits 2 and writes nothing on stdout; the caller records `old_skill` and uses the per-call route for ten minutes.
+A host from before the handshake answers `hello` with `unsupported`, and the link treats it as `{ legacy: true }`. A host from before the pipe route prints its usage, exits 2 and writes nothing on stdout; the caller records `old_skill` and uses the per-call route for ten minutes.
 
 An unknown frame isn't tolerated. A line that reads as none of the frames, or carries a key none of them has, is no frame, and the host closes the pipe without dispatching it.
 

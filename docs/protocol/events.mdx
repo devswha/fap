@@ -426,7 +426,7 @@ A pipe that died before the first cursor came back ends with `cursor_unknown` wh
 | `device_unavailable` with reason `cursor_unknown` | A device subscription's pipe was lost before its start came back. | No `from_seq`, `from_turn` or `replay` was given, so the start is unknown. | Subscribe again with `from_seq`, `from_turn` or `replay`. |
 | `device_unavailable` with reason `link_closed` | The link was closed before the subscription began, or another link ended its pipe. | Nothing more is sent on a closed link. | Subscribe from the last `seq` through an open link. |
 | `device_unavailable` with reason `hello_failed` | The far end didn't answer `hello`. | The pipe didn't start or its process ended. | Check the machine with `devices()`, then `device(name).install()`. |
-| `unsupported` with reason `link_version` | The far end speaks another link version. | No common version. Nothing was sent. | Update the skill on both machines. |
+| `unsupported` with reason `link_version` | The far end speaks another link version. | No common version. Nothing was sent. | Update omo-harness on both machines. |
 
 The full code list lives in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts). Act on `next_action`, since it names the call that fixes the problem.
 
@@ -448,7 +448,7 @@ The pipe route is strict. A line that reads as no frame, or carries a key none o
 
 Link versions are negotiated by `hello`. A host that offers only another version answers `unsupported` with reason `link_version`, and no call is sent.
 
-A skill from before the pipe route has no `link serve`. The caller records `old_skill` and serves that machine on the per-call route for ten minutes.
+A host from before the pipe route has no `link serve`. The caller records `old_skill` and serves that machine on the per-call route for ten minutes.
 
 ## Worked example
 
