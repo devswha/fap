@@ -3,21 +3,48 @@ title: "Agents"
 description: "Agents the reference host runs today"
 ---
 
-The reference host is the omo-harness skill, the program that starts agents and runs their turns. It can run the agents below.
+The reference host is [omo-harness](https://github.com/sisyphuslabs/omo-harness-skill), the program that starts agents and runs their turns. A caller names an agent by its harness id, the `harness` parameter of `thread_create`. `harnesses()` lists the ids a machine can run.
 
-Some agents ship as built-in drivers, which are TypeScript code inside the skill. You can add others with a spec file, a small JSON file that tells the host how to launch the agent. For full control, you can also add a `<id>.ts` driver file that exports `driver(kit)`.
+An agent attaches to the host in one of three ways.
 
-Call `harnesses()` on a machine to see which agents it can run.
+- A built-in driver is TypeScript code inside omo-harness that drives one vendor's agent.
+- A spec file is a small JSON file that tells the host how to launch an agent. It needs no code in the host.
+- A driver file is a `<id>.ts` file of your own that exports `driver(kit)`, for full control.
 
-| Agent | How it attaches | Source |
+## Built-in agents
+
+| Harness id | Agent | How the host drives it |
 |---|---|---|
-| Claude Code | a built-in driver that runs through the Agent SDK or print mode | [drivers/](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/drivers) |
-| Codex | a built-in driver that runs through `app-server`, `app-server-own` or `exec` | [drivers/](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/drivers) |
-| omo | the account relay, driven through your thread tools or the omo CLI | [drivers/](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/drivers) |
-| agy | a built-in driver; its terminal UI can also attach through a `wire: "terminal"` spec | [drivers/](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/drivers) |
-| any FAP agent | a `wire: "fap"` spec file; the agent speaks FAP (for agent protocol, one JSON object per line) on its own stdin and stdout | [driver/fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts) |
-| any terminal UI | `wire: "terminal"` spec file; the bundled bridge runs it in a terminal and speaks FAP for it | [bridges/hc-terminal.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/bridges/hc-terminal.ts) |
+| `claude` | Claude Code | The Claude Agent SDK, then print mode with one process per turn, then Claude Code in a terminal |
+| `codex` | OpenAI Codex CLI | An app server already running on the machine, then an app server the host starts, then `codex exec`, then Codex in a terminal |
+| `agy` | Antigravity CLI | Headless print mode, one process per turn |
+| `agy-acp` | Antigravity CLI over ACP | `agy acp`, the CLI's Agent Client Protocol server |
+| `omp` | oh-my-pi | Its line RPC mode, `omp --mode rpc` |
+| `omo` | omo | An omo session on any device of your omo account, reached through the account relay |
+| `omo-compatible` | omo, senpi or pi | A local process that speaks the RPC wire those three share |
 
-To add your own agent, put a spec file (`<id>.json`) in `~/.config/omo-harness/drivers/`, or in a folder named by `OMO_HARNESS_DRIVERS`. A file that fails to load shows up under `rejected` in `harnesses()`, naming the field at fault.
+Where a row names several ways, each one is a surface. A thread takes the first usable surface when it's created and keeps it for life. `harnesses()` lists every row's surfaces in the order a create tries them.
 
-The spec format is defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts), and [Spec files](/examples/spec-files) walks through one.
+The drivers are in [scripts/src/drivers/](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/drivers), and [harnesses.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/harnesses.md) describes each one.
+
+## Any other agent
+
+| What you have | How it attaches | Source |
+|---|---|---|
+| An agent that speaks FAP | A spec file with `wire: "fap"`. The agent reads and writes FAP frames, one JSON object per line, on its own stdin and stdout | [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts) |
+| An agent with only a terminal UI | A spec file with `wire: "terminal"`. The bundled bridge runs it in a terminal and speaks FAP for it, text only | [hc-terminal.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/bridges/hc-terminal.ts) |
+| A vendor CLI or SDK that needs custom handling | A `<id>.ts` driver file | [attach-a-harness.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/attach-a-harness.md) |
+
+Put the file in `~/.config/omo-harness/drivers/`, or in a folder named by `OMO_HARNESS_DRIVERS`. A file that fails to load shows up under `rejected` in `harnesses()`, with a reason that names the field at fault.
+
+[Spec files](/examples/spec-files) walks through both kinds of spec, and [A minimal agent](/examples/minimal-agent) writes an agent that speaks FAP.
+
+## What a machine can run
+
+```js
+const list = await fap.harnesses()
+// list.harnesses: [{ id: "claude", label: "Claude Code", available: true, surfaces: [...], ... }, ...]
+// list.rejected:  [{ path, reason }]
+```
+
+`available` says the agent's binary was found on that machine. A found agent may still need a sign-in before it can run a turn, and `harnesses({ account: true })` adds each row's sign-in state where the agent can report it. [Thread setup](/protocol/thread-setup#discovering-agents-and-models) lists every field of a row.
