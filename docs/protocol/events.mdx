@@ -196,12 +196,12 @@ sequenceDiagram
 ## Reading events
 
 ```js
-for await (const ev of harness.events({ thread: "fix-date", replay: true, until_idle: true })) {
+for await (const ev of fap.events({ thread: "fix-date", replay: true, until_idle: true })) {
   console.log(ev.seq, ev.kind)
 }
 ```
 
-`harness` here is the client `connect()` returns. `replay` starts from the thread's first event, `from_seq` starts at a known `seq`, and `until_idle` ends the iterator at `idle`.
+`fap` here is the client `connect()` returns. `replay` starts from the thread's first event, `from_seq` starts at a known `seq`, and `until_idle` ends the iterator at `idle`.
 
 Without `replay`, `from_turn` or `from_seq`, a stream skips turns that had already ended. So to read a turn that may be over by the time you ask, pass `from_turn` with the receipt's `turn_id`.
 

@@ -50,7 +50,7 @@ A call throws only for a corrupt state file or a bug. `events()` also throws: it
 
 ### Common `details` keys
 
-These keys are the ones the sources name. Others may appear.
+These are the keys the reference host sets. Others may appear.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
@@ -317,8 +317,8 @@ This example follows section 2 of [fap.md](https://github.com/sisyphuslabs/omo-h
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
-const harness = connect()
-const far = harness.device("build-box")
+const fap = connect()
+const far = fap.device("build-box")
 
 const made = await far.thread_create({
   harness: "agy",

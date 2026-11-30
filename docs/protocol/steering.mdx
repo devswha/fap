@@ -92,9 +92,9 @@ A settled steer answers the usual local receipt. Here the steer went into the ru
   "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6",
   "turn_id": "t0002",
   "delivery": "steer",
-  "result_path": "<state dir>/threads/<id>/turns/t0002/result.json",
-  "events_path": "<state dir>/threads/<id>/events.ndjson",
-  "watch_command": "OMO_HARNESS_STATE='<state dir>' bun '<skill>/scripts/cli.ts' watch <id> --from t0002",
+  "result_path": "<state_dir>/threads/<id>/turns/t0002/result.json",
+  "events_path": "<state_dir>/threads/<id>/events.ndjson",
+  "watch_command": "OMO_HARNESS_STATE='<state_dir>' bun '<omo-harness>/scripts/cli.ts' watch <id> --from t0002",
   "address": "<machine>/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6"
 }
 ```
@@ -401,7 +401,7 @@ The agent wire is version 1. The version appears in three places.
 | `hello` frame | `fap` | `1`. The agent answers `{ type: "ready", id }` once it can take a prompt |
 | Launch environment | `FAP_VERSION` | `1` |
 
-The host sends `hello` before every other frame, so an agent can check `fap` before it answers `ready`. The sources state no other negotiation for the agent wire.
+The host sends `hello` before every other frame, so an agent can check `fap` before it answers `ready`. The agent wire has no other negotiation.
 
 Unknown frames are ignored. A line on stdout that isn't JSON is ignored, and an agent frame whose `type` the host doesn't know is dropped by the reducer's default branch.
 
@@ -422,9 +422,9 @@ The caller starts a thread on an agent whose spec claims steer.
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
-const harness = connect()
-const made = await harness.thread_create({ harness: "my-agent", prompt: "Refactor the client." })
-await harness.thread_send({ thread: made.thread.thread, message: "Keep the public API unchanged.", delivery: "steer" })
+const fap = connect()
+const made = await fap.thread_create({ harness: "my-agent", prompt: "Refactor the client." })
+await fap.thread_send({ thread: made.thread.thread, message: "Keep the public API unchanged.", delivery: "steer" })
 ```
 
 The host writes the steer and waits for the matching ack.
@@ -447,7 +447,7 @@ export const steerAck = (frame: Frame): SteerAck =>
 Then the caller changes its mind and interrupts.
 
 ```js
-await harness.thread_interrupt({ thread: made.thread.thread })
+await fap.thread_interrupt({ thread: made.thread.thread })
 ```
 
 The host sends `{ "type": "abort" }`, and the agent ends the turn.

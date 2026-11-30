@@ -242,7 +242,7 @@ A local create answers like this.
     "delivery": "new_turn",
     "result_path": "<state_dir>/threads/01a227d1-.../turns/t0001/result.json",
     "events_path": "<state_dir>/threads/01a227d1-.../events.ndjson",
-    "watch_command": "OMO_HARNESS_STATE='<state dir>' bun '<skill>/scripts/cli.ts' watch 01a227d1-... --from t0001",
+    "watch_command": "OMO_HARNESS_STATE='<state_dir>' bun '<omo-harness>/scripts/cli.ts' watch 01a227d1-... --from t0001",
     "address": "<machine>/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6"
   }
 }
@@ -594,21 +594,21 @@ Then run the thread from a Bun script or, inside an omo session, from a `js` eva
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
-const harness = connect()
+const fap = connect()
 
-const list = await harness.harnesses()
+const list = await fap.harnesses()
 // my-agent is a row of list.harnesses, or a reason under list.rejected
 
-const made = await harness.thread_create({ harness: "my-agent", prompt: "Reply with pong" })
+const made = await fap.thread_create({ harness: "my-agent", prompt: "Reply with pong" })
 if (made.kind === "error") throw new Error(`${made.error.code}: ${made.error.next_action}`)
 
-const read = await harness.thread_read({ thread: made.thread.thread, wait_ms: 120_000 })
+const read = await fap.thread_read({ thread: made.thread.thread, wait_ms: 120_000 })
 // read.turn.status is "success" and read.turn.response holds pong
 
-await harness.thread_send({ thread: made.thread.thread, message: "Again" })
+await fap.thread_send({ thread: made.thread.thread, message: "Again" })
 // the second turn continues the same conversation
 
-const closed = await harness.thread_close({ thread: made.thread.thread })
+const closed = await fap.thread_close({ thread: made.thread.thread })
 // closed.closed is true, and no agent process is left behind
 ```
 

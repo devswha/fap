@@ -171,7 +171,7 @@ The `Hello` type is in [link.ts](https://github.com/sisyphuslabs/omo-harness-ski
 
 ### Asking hello without a pipe
 
-No CLI command or MCP tool offers `hello`, but you can call it by name. `echo '{}' | bun cli.ts call hello` prints this machine's answer, and `harness.device(name).call("hello", {})` asks another machine's:
+No CLI command or MCP tool offers `hello`, but you can call it by name. `echo '{}' | bun cli.ts call hello` prints this machine's answer, and `fap.device(name).call("hello", {})` asks another machine's:
 
 ```ts
 { kind: "ok", link: 1, ops, access: "full", preset_ceiling: "full-access", host_id, skill_head? }
@@ -285,8 +285,8 @@ Then create a thread with a prompt:
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
-const harness = connect()
-const made = await harness.thread_create({ harness: "my-agent", prompt: "Reply with pong" })
+const fap = connect()
+const made = await fap.thread_create({ harness: "my-agent", prompt: "Reply with pong" })
 ```
 
 The host spawns `my-agent --fap` with `FAP_VERSION=1`, `FAP_THREAD` set to the new thread id, `FAP_MODEL=default` and `FAP_PRESET=full-access`. The lines on the agent's stdin and stdout read as follows. The host writes `hello` and `prompt`, and the agent writes the rest:
@@ -300,7 +300,7 @@ The host spawns `my-agent --fap` with `FAP_VERSION=1`, `FAP_THREAD` set to the n
 { "type": "turn_ended", "status": "success", "response": "pong" }
 ```
 
-To run the same thread on another machine, start from `harness.device("build-box")`. Before its first call, the caller opens a pipe to `cli.ts link serve` there and sends the link `hello`:
+To run the same thread on another machine, start from `fap.device("build-box")`. Before its first call, the caller opens a pipe to `cli.ts link serve` there and sends the link `hello`:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "hello", "params": { "versions": [1] } }

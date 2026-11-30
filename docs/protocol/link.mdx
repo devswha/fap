@@ -503,8 +503,8 @@ Then create the thread and follow it.
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
-const harness = connect()
-const far = harness.device("build-box")
+const fap = connect()
+const far = fap.device("build-box")
 const made = await far.thread_create({ harness: "codex", prompt: "Run the full suite" })
 if (made.kind === "error") throw new Error(`${made.error.code}: ${made.error.next_action}`)
 for await (const event of far.events({ thread: made.thread.thread, until_idle: true })) {

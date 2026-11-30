@@ -258,7 +258,7 @@ A successful call to a tool named `edit` is a file edit, so `since_last_edit` go
 A caller reads the thread.
 
 ```js
-const read = await harness.thread_read({ thread: "my-agent-b4ee1ed6", wait_ms: 120_000 })
+const read = await fap.thread_read({ thread: "my-agent-b4ee1ed6", wait_ms: 120_000 })
 // read.turn.status is "success"; read.turn.failures is { count: 2, since_last_edit: 0 }
 ```
 

@@ -340,10 +340,10 @@ First, add the spec file for `my-agent` shown above. It then shows up in `harnes
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
-const harness = connect()
-const made = await harness.thread_create({ harness: "my-agent", prompt: "Reply with pong" })
+const fap = connect()
+const made = await fap.thread_create({ harness: "my-agent", prompt: "Reply with pong" })
 if (made.kind === "error") throw new Error(`${made.error.code}: ${made.error.next_action}`)
-const read = await harness.thread_read({ thread: made.thread.thread, wait_ms: 120_000 })
+const read = await fap.thread_read({ thread: made.thread.thread, wait_ms: 120_000 })
 ```
 
 On the agent's stdin and stdout, that create runs one turn like this.

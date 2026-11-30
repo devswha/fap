@@ -133,7 +133,7 @@ A send on this machine answers with a receipt.
   "delivery": "new_turn",
   "result_path": "<state_dir>/threads/<id>/turns/t0002/result.json",
   "events_path": "<state_dir>/threads/<id>/events.ndjson",
-  "watch_command": "OMO_HARNESS_STATE='<state dir>' bun '<skill>/scripts/cli.ts' watch <thread id> --from t0002",
+  "watch_command": "OMO_HARNESS_STATE='<state_dir>' bun '<omo-harness>/scripts/cli.ts' watch <thread id> --from t0002",
   "address": "<machine>/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6"
 }
 ```
@@ -162,7 +162,7 @@ A send to a thread on another machine answers a device receipt instead. Its two 
   "delivery": "new_turn",
   "remote_result_path": "<remote state_dir>/threads/<id>/turns/t0002/result.json",
   "remote_events_path": "<remote state_dir>/threads/<id>/events.ndjson",
-  "watch_command": "OMO_HARNESS_STATE='<state_dir>' bun '<this skill>/scripts/cli.ts' watch 'build-box/<thread>' --from 't0002'",
+  "watch_command": "OMO_HARNESS_STATE='<state_dir>' bun '<omo-harness>/scripts/cli.ts' watch 'build-box/<thread>' --from 't0002'",
   "address": "build-box/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6"
 }
 ```
@@ -516,7 +516,7 @@ FAP's version is `1`. It appears in three places.
 | The `hello` frame | `fap` | `1`. |
 | The launch environment | `FAP_VERSION` | `1`. |
 
-The host sends `hello` with `fap: 1` and waits for `ready`. The sources describe no other version negotiation on the agent wire.
+The host sends `hello` with `fap: 1` and waits for `ready`. The agent wire has no other version negotiation.
 
 The host is lenient about what it reads from the agent.
 

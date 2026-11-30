@@ -101,9 +101,9 @@ This is what `thread_send` and the `prompt` of a local create answer with.
   "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6",
   "turn_id": "t0002",
   "delivery": "new_turn",
-  "result_path": "<state dir>/threads/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6/turns/t0002/result.json",
-  "events_path": "<state dir>/threads/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6/events.ndjson",
-  "watch_command": "OMO_HARNESS_STATE='<state dir>' bun '<skill>/scripts/cli.ts' watch 01a227d1-86a9-74fa-bb85-65d3b4ee1ed6 --from t0002",
+  "result_path": "<state_dir>/threads/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6/turns/t0002/result.json",
+  "events_path": "<state_dir>/threads/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6/events.ndjson",
+  "watch_command": "OMO_HARNESS_STATE='<state_dir>' bun '<omo-harness>/scripts/cli.ts' watch 01a227d1-86a9-74fa-bb85-65d3b4ee1ed6 --from t0002",
   "address": "<machine>/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6"
 }
 ```
@@ -130,9 +130,9 @@ This is what a send to a thread on another machine answers with, and what `promp
   "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6",
   "turn_id": "t0001",
   "delivery": "new_turn",
-  "remote_result_path": "<remote state dir>/threads/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6/turns/t0001/result.json",
-  "remote_events_path": "<remote state dir>/threads/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6/events.ndjson",
-  "watch_command": "OMO_HARNESS_STATE='<state_dir>' bun '<this skill>/scripts/cli.ts' watch 'build-box/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6' --from 't0001'"
+  "remote_result_path": "<remote state_dir>/threads/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6/turns/t0001/result.json",
+  "remote_events_path": "<remote state_dir>/threads/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6/events.ndjson",
+  "watch_command": "OMO_HARNESS_STATE='<state_dir>' bun '<omo-harness>/scripts/cli.ts' watch 'build-box/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6' --from 't0001'"
 }
 ```
 
@@ -145,6 +145,7 @@ This is what a send to a thread on another machine answers with, and what `promp
 | `remote_result_path` | string | yes | The turn's `result.json`, a file on that machine. |
 | `remote_events_path` | string | yes | The thread's `events.ndjson`, a file on that machine. |
 | `watch_command` | string | yes | A command for this machine. It follows the thread through the link (the connection that carries every call to another machine, described below), so it needs no shell on the device. |
+| `address` | string | no | On a `thread_send`, the complete `<machine>/<whole-thread-id>`, usable as the next call's `thread`. |
 
 The two paths name files on the device. A path monitor on your machine can never see them, so watch a device turn with `watch_command`.
 
@@ -225,7 +226,7 @@ sequenceDiagram
 On this machine a receipt's `watch_command` reads like this.
 
 ```sh
-OMO_HARNESS_STATE='<state dir>' bun '<skill>/scripts/cli.ts' watch <thread id> --from <turn id>
+OMO_HARNESS_STATE='<state_dir>' bun '<omo-harness>/scripts/cli.ts' watch <thread id> --from <turn id>
 ```
 
 `--from <turn>` prints that turn and every later one from their start. So a watch armed after the turn ended still prints its `turn_ended` and exits. Without `--follow` it exits after `idle`, once no runner holds the thread.
@@ -264,7 +265,7 @@ await tool.monitor({
 
 ## The JSON event stream
 
-`cli.ts events <thread> [--from-seq <n>] [--from-turn <turn>] [--replay] [--until-idle] [--cursor]` prints each event whole, one JSON object per line. In code, `harness.events({ thread, until_idle: true, from_turn })` yields the same values.
+`cli.ts events <thread> [--from-seq <n>] [--from-turn <turn>] [--replay] [--until-idle] [--cursor]` prints each event whole, one JSON object per line. In code, `fap.events({ thread, until_idle: true, from_turn })` yields the same values.
 
 ### events request
 
@@ -495,7 +496,7 @@ Arm it and read at once.
 
 ```js
 await tool.monitor({ description: "agy hero turn", path: receipt.result_path })
-const now = await harness.thread_read({ thread: receipt.thread })
+const now = await fap.thread_read({ thread: receipt.thread })
 // now.turn.status other than "queued" or "running" means the turn already ended: act on it now
 ```
 
@@ -608,9 +609,9 @@ This example runs a second turn in a local thread and gets woken when it ends. T
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
-const harness = connect()
+const fap = connect()
 
-const receipt = await harness.thread_send({
+const receipt = await fap.thread_send({
   thread: "api-client",
   message: "Run the tests",
   idempotency_key: "api-client-tests-1",
@@ -637,14 +638,14 @@ idle
 When it wakes you, read the thread for the full answer and the usage.
 
 ```js
-const read = await harness.thread_read({ thread: receipt.thread })
+const read = await fap.thread_read({ thread: receipt.thread })
 console.log(read.turn.status, read.turn.response, read.turn.usage)
 ```
 
 If you'd rather consume events in code, the same turn comes through `events()`. A loop like this blocks the script, or the eval cell in an omo session, until the thread is idle. Prefer the monitor when you have other work.
 
 ```js
-for await (const event of harness.events({ thread: "api-client", until_idle: true, from_turn: "t0002" })) {
+for await (const event of fap.events({ thread: "api-client", until_idle: true, from_turn: "t0002" })) {
   if (event.kind === "turn_ended") console.log(event.status, event.response)
 }
 ```
