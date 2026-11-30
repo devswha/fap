@@ -76,6 +76,8 @@ omo-harness is the reference host, but any program can be a FAP host. This secti
 
 An op a host leaves out of `ops` answers `unsupported` with `details.op`, as [Thread setup](/protocol/thread-setup) describes. A host may add its own parameters, results and ops, as long as it names them so they can't collide with a later FAP name.
 
+The reference host at `719e952` falls short of this table in one row. When a harness doesn't list `full-access` and the caller leaves `permission_preset` out, it doesn't take the first listed preset: it answers `unsupported` with reason `preset_unsupported` and `details.supported`. Every built-in harness lists `full-access`, so only a driver file of your own can meet this. It also lists `structured_output` for every harness, so it never refuses a `json_schema` for lack of one.
+
 The [conformance kit](/examples/minimal-agent#check-it-with-the-conformance-kit) checks an agent as the reference host runs it. It doesn't check a second host: that host is judged against this section and the pages it links.
 
 ## thread_create
