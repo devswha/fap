@@ -168,7 +168,7 @@ This is what an `omo` thread created with `connect({ tools })` answers with. It 
 |---|---|---|---|
 | `transport` | `tools` | yes | Marks a thread driven through your thread tools. |
 | `thread` | string | yes | The receiver's bare thread id. |
-| `device` | string | yes | The relay device. |
+| `device` | string | yes | The relay device, which is the device of your omo account that runs the thread. |
 | `monitor.type` | `rpc` | yes | Arm the monitor by RPC, not by command. |
 | `monitor.target` | string | yes | The thread's address, which can be watched from another machine. |
 | `turn_id` | string | no | The turn, when known. |
@@ -345,7 +345,7 @@ Each line is `<thread name> <event line>`, and a device thread's name is `<devic
 
 It never prints `idle` and never exits by itself. Stop it when the work is done, with `kill_bash` in an omo session or by ending the process in a script. On SIGTERM or SIGINT it ends its device subscriptions before it exits.
 
-A device subscription that drops is started again at the next pointer change or rescan, from the `seq` it had reached. A subscription whose pipe dropped before the device reported its starting `seq` prints `<device>/<name> notice subscription dropped before its start was known, events in between may be missing; ...` and is started again the same way.
+A device subscription that drops is started again at the next pointer change or rescan, from the `seq` it had reached. A pointer is this machine's record of a thread it created on another device. A subscription whose pipe dropped before the device reported its starting `seq` prints `<device>/<name> notice subscription dropped before its start was known, events in between may be missing; ...` and is started again the same way.
 
 ## Watching a thread on another machine
 
@@ -560,7 +560,7 @@ These are the codes the calls on this page can return. Every error carries `mess
 | `message_too_large` | `thread_send`, `thread_create` with `prompt` | The message is over 32768 bytes. | Put the long text in a file and name the file. |
 | `idempotency_conflict` | A keyed send or create | The key was used before with other arguments. | Use a new key, or repeat with the first arguments. |
 | `expected_turn_mismatch` | `thread_send` with `expected_turn_id` | That id isn't the running turn. | Read the thread and send again. |
-| `unsupported` | A steer, `events()`, a link | The harness lacks steer, the thread is a tools `omo` thread with no event stream, the far end speaks another link version (`link_version`), or no `hc` or `ssh` can reach a machine. | Follow `next_action`, for example send `follow_up` instead of `steer`, or update omo-harness. |
+| `unsupported` | A steer, `events()`, a link | The harness lacks steer, the thread is a tools `omo` thread with no event stream, the far end speaks another link version (`link_version`), or neither `hc` (herdr-core, a terminal multiplexer) nor `ssh` can reach a machine. | Follow `next_action`, for example send `follow_up` instead of `steer`, or update omo-harness. |
 | `closed` | A send or watch | The thread is closing or archived. | Create a new thread. |
 | `driver_changed` | A send | The spec or driver file changed since the thread was created. | Restore the file or create a new thread. |
 | `device_unavailable` | A device send, read or watch | Another machine didn't answer. `details.reason` says why, for example `delivery_unknown` or `cursor_unknown`. | Read the thread before anything else. For `cursor_unknown`, subscribe again with `from_seq`, `from_turn` or `replay`. |
@@ -641,7 +641,7 @@ const read = await harness.thread_read({ thread: receipt.thread })
 console.log(read.turn.status, read.turn.response, read.turn.usage)
 ```
 
-If you'd rather consume events in code, the same turn comes through `events()`. A loop like this holds the eval cell, so prefer the monitor when you have other work.
+If you'd rather consume events in code, the same turn comes through `events()`. A loop like this blocks the script, or the eval cell in an omo session, until the thread is idle. Prefer the monitor when you have other work.
 
 ```js
 for await (const event of harness.events({ thread: "api-client", until_idle: true, from_turn: "t0002" })) {

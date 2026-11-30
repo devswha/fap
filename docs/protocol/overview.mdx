@@ -93,7 +93,7 @@ On the call surface every answer is one of two shapes. A call throws only for a 
 | `error.next_action` | string | no | The call that fixes the problem. Act on it |
 | `error.details` | object | no | Facts about the refusal, such as `reason`, `link` or `supported` |
 
-These are the same shapes as omo's thread tools, so code written for one reads the other. The calls and their parameters are covered in [Thread setup](/protocol/thread-setup) and [Prompt turn](/protocol/prompt-turn).
+These are the same shapes as the thread tools of omo, the Sisyphus Labs coding agent, so code written for one reads the other. The calls and their parameters are covered in [Thread setup](/protocol/thread-setup) and [Prompt turn](/protocol/prompt-turn).
 
 ## Agent wire shapes
 
@@ -413,7 +413,7 @@ Every refusal on the call surface uses one of these codes. Act on `next_action`,
 | `unsupported` | Any call | The harness lacks a preset, level, steer, fork, model list or event stream, or no route reaches the machine | Read `details.supported` or `details.reason` and follow `next_action` |
 | `closed` | Any call naming a thread | The thread is closing or archived | Create a new thread |
 | `harness_unavailable` | `thread_create`, `models` | The harness binary isn't on that machine, or its model list failed | Install the agent, then call again |
-| `device_unavailable` | Calls to another machine | The machine or the relay didn't answer. The thread or pointer is kept | Read `details.link` and `details.reason`. After `delivery_unknown`, read the thread before calling again |
+| `device_unavailable` | Calls to another machine | The machine or the relay didn't answer. The thread, or this machine's pointer to it, is kept | Read `details.link` and `details.reason`. After `delivery_unknown`, read the thread before calling again |
 | `expected_turn_mismatch` | `thread_send` | `expected_turn_id` isn't the running turn | Read the thread and send again |
 | `driver_changed` | Any call naming a thread | The spec or driver file changed or vanished since the thread was created | Restore the file or create a new thread |
 | `writes_held` | `thread_create` | A live thread already writes a resource named in `writes` | Wait for that thread to close. `details.holders` names it |

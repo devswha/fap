@@ -30,7 +30,7 @@ A caller with other work to do doesn't wait. It runs the receipt's `watch_comman
 
 Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`. A refusal is a value, so check `kind` before you read the rest. On an error, `next_action` names the call that fixes the problem.
 
-These are the same shapes as the thread tools of omo, Sisyphus Labs' coding agent, so code written for one reads the other. [Errors](/protocol/errors) lists every code.
+These are the same shapes as the thread tools of omo, the Sisyphus Labs coding agent, so code written for one reads the other. [Errors](/protocol/errors) lists every code.
 
 ## Four ways to call
 
@@ -38,7 +38,7 @@ All four are built from one registry of calls, so each offers the same calls wit
 
 | Caller | How it calls |
 |---|---|
-| A Bun script or a `js` eval cell | Imports the SDK from `scripts/sdk.ts` and calls `connect()`, which returns a client with a method per call |
+| A Bun script, or a `js` eval cell in an omo session | Imports the SDK from `scripts/sdk.ts` and calls `connect()`, which returns a client with a method per call |
 | A shell | Pipes a call's parameters as JSON into `bun cli.ts call <op>` and reads the JSON answer on stdout |
 | An agent inside an omo session | Passes the session's thread tools to `connect({ tools: tool })` |
 | An MCP client | Starts the MCP server with `bun cli.ts mcp`, where each call is a tool |

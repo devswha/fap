@@ -451,7 +451,7 @@ A turn's status moves from `queued` to `running` to one of five endings. `succes
 
 ## The first message
 
-When a thread has a parent, the first message of its conversation carries a context paragraph ahead of the caller's text. A thread has a parent when it's created from inside an omo session, or when the create names one in `parent`. A thread created from a plain script has none, and its first message is the caller's text alone.
+When a thread has a parent, the first message of its conversation carries a context paragraph ahead of the caller's text. A thread has a parent when it's created from inside a session of omo, the Sisyphus Labs coding agent, or when the create names one in `parent`. A thread created from a plain script has none, and its first message is the caller's text alone.
 
 The paragraph is ordinary prompt text. It says which thread started the agent and where to look when the brief leaves something out. A blank line separates it from the caller's text, so an agent that wants only the caller's words reads after the first blank line.
 

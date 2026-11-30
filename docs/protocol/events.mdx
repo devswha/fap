@@ -422,7 +422,7 @@ A pipe that died before the first cursor came back ends with `cursor_unknown` wh
 | `not_found` | The `thread` value matched nothing. | No thread in scope has that id, name or alias. A qualified name, alias or prefix also gets this, with `not_a_whole_id`. | Check the value and the state folder. Use the whole id after `<device>/`. |
 | `ambiguous_target` | The value matched several threads. | A prefix or name fits more than one. | Pass a longer prefix or the whole id. |
 | `scope_denied` | The thread belongs to another workspace. | A client sees its own workspace's threads by default. | Pass `all_scope: true`. |
-| `unsupported` | The thread can't be streamed. | An `omo` thread of your thread tools has no event log here. | Arm its `monitor: { type: "rpc", target }` instead. |
+| `unsupported` | The thread can't be streamed. | A thread of the `omo` harness that runs through an omo session's thread tools has no event log here. | Arm its `monitor: { type: "rpc", target }` instead. |
 | `device_unavailable` with reason `cursor_unknown` | A device subscription's pipe was lost before its start came back. | No `from_seq`, `from_turn` or `replay` was given, so the start is unknown. | Subscribe again with `from_seq`, `from_turn` or `replay`. |
 | `device_unavailable` with reason `link_closed` | The link was closed before the subscription began, or another link ended its pipe. | Nothing more is sent on a closed link. | Subscribe from the last `seq` through an open link. |
 | `device_unavailable` with reason `hello_failed` | The far end didn't answer `hello`. | The pipe didn't start or its process ended. | Check the machine with `devices()`, then `device(name).install()`. |

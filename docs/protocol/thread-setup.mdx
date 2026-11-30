@@ -258,7 +258,9 @@ The `thread` object is cut short in this example. The second table below lists e
 | `prompt` | object | no | The first turn's receipt, present when you passed `prompt`. |
 | `skipped` | list | no | Skill folders left out, with a reason. |
 
-A create on another machine adds `device`, `pointer` and `idempotency_key` (generated when you omit it), and its `prompt` receipt holds `remote_result_path` and `remote_events_path` instead of the local paths. An `omo` thread rides the account relay. When you create one on a client connected with `connect({ tools })`, which passes in an omo session's thread tools, the create answers `transport: "tools"`, `device`, `pointer`, `idempotency_key`, `thread`, `monitor: { type: "rpc", target }` and `prompt?`.
+A create on another machine adds `device`, `pointer` and `idempotency_key` (generated when you omit it), and its `prompt` receipt holds `remote_result_path` and `remote_events_path` instead of the local paths. The `pointer` is this machine's record of the remote thread.
+
+The `omo` harness is a third case. omo is the Sisyphus Labs coding agent, and an `omo` thread is a session on a device of your omo account, reached through the account relay. When you create one on a client connected with `connect({ tools })`, which passes in an omo session's thread tools, the create answers `transport: "tools"`, `device`, `pointer`, `idempotency_key`, `thread`, `monitor: { type: "rpc", target }` and `prompt?`.
 
 The thread view carries these fields.
 
@@ -588,7 +590,7 @@ First, drop a spec in `~/.config/omo-harness/drivers/my-agent.json`.
   "command": ["my-agent", "--fap"], "steer": true, "resume": true, "usage": "tokens" }
 ```
 
-Then run the thread from a Bun script or a `js` eval cell.
+Then run the thread from a Bun script or, inside an omo session, from a `js` eval cell.
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)

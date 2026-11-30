@@ -17,7 +17,7 @@ const fap = connect()
 console.log(await fap.device("build-box").install())
 ```
 
-`devices()` lists the machines the SDK knows. Under ssh it shows only this machine and the devices of your omo account, yet any host ssh can log in to works as a device name.
+`devices()` lists the machines the SDK knows. Under ssh it shows only this machine and, if you use omo, the devices of your omo account. Any host ssh can log in to still works as a device name.
 
 ## Run the thread
 

@@ -135,7 +135,7 @@ On the agent's stdin and stdout, that turn read like this. Lines starting `>` ar
 < {"type":"turn_ended","status":"success","response":"echo: hi"}
 ```
 
-One detail changes when the caller is itself an agent. A thread created from inside an omo session, or with a `parent`, gets a context paragraph in front of the first message of the conversation, followed by a blank line and then the caller's text. The paragraph says which thread started the agent. An agent that wants only the caller's words reads the text after the first blank line.
+One detail changes when the caller is itself an agent. A thread created from inside a session of omo, the Sisyphus Labs coding agent, or with a `parent`, gets a context paragraph in front of the first message of the conversation, followed by a blank line and then the caller's text. The paragraph says which thread started the agent. An agent that wants only the caller's words reads the text after the first blank line.
 
 ## Check it with the conformance kit
 

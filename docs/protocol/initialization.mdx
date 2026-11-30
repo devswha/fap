@@ -239,7 +239,7 @@ Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, mes
 |---|---|---|---|
 | `device_unavailable` (reason `hello_failed`) | The far end didn't answer `hello` | The pipe didn't start or its process ended, `hello` passed its 30 s deadline, or the answer wasn't a valid hello. Nothing was sent | Check the machine with `devices()`, update it with `device(name).install()`, call again |
 | `unsupported` (reason `link_version`) | The host offers only a link version the caller doesn't speak | The far end speaks another link version. Nothing was sent | Update omo-harness on both machines |
-| `unsupported` (reason `link_serve_missing`) | The host there has no `link serve` and `OMO_HARNESS_LINK=pipe` is set, or there's no `hc` or `ssh` to fall back on | The per-call route may not serve it. Nothing was sent | Run `device(name).install()`, then call again |
+| `unsupported` (reason `link_serve_missing`) | The host there has no `link serve` and `OMO_HARNESS_LINK=pipe` is set, or there's neither `hc` (herdr-core, a terminal multiplexer) nor `ssh` to fall back on | The per-call route may not serve it. Nothing was sent | Run `device(name).install()`, then call again |
 | `unsupported` (op not in `ops`) | A call names an op the host's `hello` didn't list | The host there is older; `details` gives `op` and `host_revision` | Run `device("<name>").install()` |
 | `unsupported` (answer to `hello`) | A host from before the handshake is asked `hello` | It has no handshake | Run `device("<name>").install()` |
 | `device_unavailable` (reason `host_changed`) | `hello` reports a host id other than the recorded one | Another machine answers to that name. Nothing was sent | Confirm the machine, remove `<state_dir>/links/<device>.json`, call again |
