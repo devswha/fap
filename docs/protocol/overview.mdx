@@ -107,7 +107,7 @@ Before any frame, the launch environment tells the agent what the turn runs with
 |---|---|---|
 | `FAP_VERSION` | yes | The wire version, `1` |
 | `FAP_THREAD` | yes | The thread this process serves |
-| `FAP_MODEL` | yes | The model to use, or `default` when the caller named none. FAP passes it on and checks nothing |
+| `FAP_MODEL` | yes | The model the caller named. When the caller named none, it's the spec's `default_model`, or `default` when the spec has none. FAP passes it on and checks nothing |
 | `FAP_PRESET` | yes | The permission preset, `full-access` unless the caller chose another |
 | `FAP_REASONING` | no | The reasoning level. Set when the caller asked for one |
 | `FAP_SESSION` | no | Set when resuming. The `id` from the last `session` frame |
@@ -176,7 +176,9 @@ Before any frame, the launch environment tells the agent what the turn runs with
 | `status` | string | yes | For a prompt, `active`, `queued` or `rejected`. For a steer, `applied` or `not_applied` |
 | `reason` | string | no | Why a prompt was rejected |
 
-`queued` means the agent accepted the prompt but will start it after the turn it's running. The host still waits for that turn's own `turn_ended`.
+`queued` means the agent accepted the prompt but is still finishing other work. The host reads it exactly like `active`: it has already sent the prompt, so every frame that follows belongs to that prompt's turn, up to the next `turn_ended`.
+
+Agent frames carry no turn id. The host sends a prompt only after the turn before it has ended, and it reads every frame as part of the newest prompt's turn. So an agent writes nothing after `turn_ended` until its next `prompt`. A frame that arrives late becomes part of the next turn, and a late `turn_ended` ends it.
 
 Any prompt status other than `active` or `queued` counts as a rejection. Any steer status other than `applied` counts as `not_applied`.
 
@@ -265,9 +267,9 @@ The link speaks JSON-RPC 2.0, one object per line, with `"jsonrpc": "2.0"` on ev
 | `params.versions` | list of positive integers | on `hello` | The link versions the caller speaks |
 | `params.op` | string | on `call` | The call's name, such as `thread_read` |
 | `params.params` | object | on `call` | The call's own parameters |
-| `params.env_given` | boolean | on five ops | Whether the client was made with `connect({ env })`. `thread_create`, `thread_send`, `thread_interrupt`, `harnesses` and `models` must carry it |
+| `params.env_given` | boolean | on six ops | Whether the client was made with `connect({ env })`. `thread_create`, `thread_send`, `thread_interrupt`, `harnesses`, `models` and the internal `thread_receipt` must carry it |
 | `params.env` | object of strings | no | Values a client made with `connect({ env })` hands over |
-| `params.selector` | `"exact"` or `"bare"` | on thread ops | Whether a thread is named by its whole id. `thread_create` and every op that names a thread must carry it |
+| `params.selector` | `"exact"` or `"bare"` | on thread ops | Whether a thread is named by its whole id. `thread_create`, `thread_receipt` and every op that names a thread must carry it |
 | `params.thread` | string | on `subscribe` | The thread to follow |
 | `params.from_seq` | integer, 0 or more | no | Start at this `seq` |
 | `params.from_turn` | string | no | Start at this turn |
@@ -300,7 +302,7 @@ The link speaks JSON-RPC 2.0, one object per line, with `"jsonrpc": "2.0"` on ev
 
 ## Lifecycles
 
-A thread is created by `thread_create` and lives until `thread_close`. It's addressed by its id, a unique id prefix, its name, or `<device>/<whole-id>`.
+A thread is created by `thread_create` and lives until `thread_close`. It's addressed by its id, a unique id prefix of 8 or more characters, its alias, its name, or `<device>/<whole-id>`.
 
 A value with no device in front is called a bare selector, and only a bare selector accepts a prefix or a name. An address with a device in front is qualified, and it needs the whole thread UUID on that device.
 
@@ -406,16 +408,16 @@ Every refusal on the call surface uses one of these codes. Act on `next_action`,
 | `name_conflict` | `thread_create`, `thread_rename` | A live thread already holds that name | Pick another name |
 | `model_not_found` | `thread_create`, `thread_set_model` | The model didn't resolve | Pick one from `models()` |
 | `model_ambiguous` | `thread_create`, `thread_set_model` | The model name matched several models | Use a fuller model id |
-| `thinking_level_unsupported` | `thread_create`, `thread_set_reasoning` | The harness doesn't list that level | Pick a level the harness lists |
+| `thinking_level_unsupported` | `thread_set_reasoning` on an `omo` thread | omo's own thread tools refused the level for that session's model. The host never raises this code itself: a level a harness doesn't list answers `unsupported` with reason `reasoning_unsupported` | Pick a level that model takes |
 | `message_too_large` | `thread_create`, `thread_send` | The message is over 32768 bytes | Put the text in a file and name the file |
 | `cursor_stale` | `thread_read` | The cursor doesn't point into the transcript | Read again without the cursor |
-| `idempotency_conflict` | Keyed writes | The key was used before with other arguments | Use a new key, or repeat the original arguments |
+| `idempotency_conflict` | Keyed writes | The key was used before with other arguments, or the first call with it is still running | Use a new key, repeat the original arguments, or retry once the first call has returned |
 | `unsupported` | Any call | The harness lacks a preset, level, steer, fork, model list or event stream, or no route reaches the machine | Read `details.supported` or `details.reason` and follow `next_action` |
-| `closed` | Any call naming a thread | The thread is closing or archived | Create a new thread |
+| `closed` | `thread_send`, `thread_rename`, `thread_set_model`, `thread_set_reasoning` | The thread is closing or archived. Reading it still works, and a second close answers `already_closed` | Create a new thread |
 | `harness_unavailable` | `thread_create`, `models` | The harness binary isn't on that machine, or its model list failed | Install the agent, then call again |
 | `device_unavailable` | Calls to another machine | The machine or the relay didn't answer. The thread, or this machine's pointer to it, is kept | Read `details.link` and `details.reason`. After `delivery_unknown`, read the thread before calling again |
 | `expected_turn_mismatch` | `thread_send` | `expected_turn_id` isn't the running turn | Read the thread and send again |
-| `driver_changed` | Any call naming a thread | The spec or driver file changed or vanished since the thread was created | Restore the file or create a new thread |
+| `driver_changed` | Calls that need the driver, such as `thread_send` | The spec or driver file changed or vanished since the thread was created. `thread_read` still reads the thread, and `thread_close` still closes it, with a `warning` | Restore the file or create a new thread |
 | `writes_held` | `thread_create` | A live thread already writes a resource named in `writes` | Wait for that thread to close. `details.holders` names it |
 
 On the agent wire, a prompt the agent refuses comes back as an `ack` with `status: "rejected"` and a `reason`. A `turn_ended` with an unknown status ends the turn as `error`, with the message "the agent ended the turn with status ...".
@@ -426,7 +428,7 @@ The agent wire carries its version in three places, and all of them are `1` toda
 
 | Where | Field | Rule |
 |---|---|---|
-| Spec file | `fap` | Must equal `1`, or the file is rejected with "fap: must be 1" and listed under `rejected` in `harnesses()` |
+| Spec file | `fap` | Must equal `1`, or the file is rejected with the reason `FAP spec: fap: must be 1` and listed under `rejected` in `harnesses()` |
 | `hello` frame | `fap` | The host sends `1` |
 | Launch environment | `FAP_VERSION` | Set to `1` |
 
@@ -434,7 +436,7 @@ The agent wire is forgiving. A stdout line that isn't JSON is ignored, a frame w
 
 The link is strict. Its caller sends `hello` with `versions: [1]` and the host answers `link: 1`.
 
-A host that speaks only another link version answers `unsupported` with reason `link_version`, and no call is sent. Update omo-harness on both machines.
+The reference host answers the one version it speaks and doesn't read the caller's list. The caller compares: when the host's `link` isn't a version the caller speaks, the caller refuses the call itself with `unsupported` and reason `link_version`, and sends nothing more. Update omo-harness on both machines.
 
 A link line with an unknown key, an unknown method, or one that isn't JSON-RPC 2.0 is no frame. The host closes the pipe without dispatching it, and does the same for a non-increasing id, a frame before `hello`, or a second `hello`.
 
