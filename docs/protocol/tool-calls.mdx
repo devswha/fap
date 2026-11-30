@@ -69,7 +69,7 @@ The host stores each tool frame as a `tool` event in the thread's `events.ndjson
 | `turn_id` | string | yes | The turn the call ran in, such as `t0001`. |
 | `at` | string | yes | When the event was stored, as an ISO 8601 time. |
 | `kind` | string | yes | Always `"tool"`. |
-| `name` | string | yes | The tool's name. The end event takes it from the `tool_start` with the same `id`. |
+| `name` | string | yes | The tool's name. The end event takes it from the `tool_start` with the same `id`. A `tool_end` whose `id` matches no start is stored with that `id` as its name, and still counts when it failed. |
 | `content` | string | yes | On the start event, the input as JSON text. On the end event, the output. It's `""` when the frame carried none. |
 | `failed` | boolean | no | `true` on the end event of a failed call. Absent otherwise. |
 
@@ -202,7 +202,7 @@ A tool call that fails isn't an error of the call. It shows up as `failed` on th
 
 The agent wire is version 1. `FAP_VERSION` is `1` in the code and in the launch environment, and the host opens every process with a `hello` frame that carries `"fap": 1`.
 
-A spec file must carry `"fap": 1`. Any other value is rejected with `fap: must be 1`, and the file appears under `rejected` in `harnesses()`.
+A spec file must carry `"fap": 1`. Any other value is rejected with the reason `FAP spec: fap: must be 1`, and the file appears under `rejected` in `harnesses()`.
 
 | Rule | What the host does |
 |---|---|
@@ -211,7 +211,7 @@ A spec file must carry `"fap": 1`. Any other value is rejected with `fap: must b
 | Unknown fields on a tool frame | Not read. The reducer reads only `id`, `name`, `input`, `output` and `failed`. |
 | A field of the wrong type | `id` becomes `""`, `name` becomes `"tool"`, a non-string `output` is dropped, and a `failed` other than `true` is not a failure. |
 | Version negotiation on the agent wire | None. The host sends `hello` with `fap: 1`. |
-| Version negotiation on the link (the JSON-RPC pipe a call to another machine rides) | The caller sends `hello` with `versions: [1]`. A host that speaks another link version is refused as `unsupported` with reason `link_version`, and nothing is sent. |
+| Version negotiation on the link (the JSON-RPC pipe a call to another machine rides) | The caller sends `hello` with `versions: [1]` and the host answers the version it speaks. When that's a version the caller lacks, the caller refuses the call as `unsupported` with reason `link_version`, and nothing more is sent. |
 
 The link's frames are in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
 

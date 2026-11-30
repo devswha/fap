@@ -187,9 +187,9 @@ The pipe route speaks JSON-RPC 2.0, one object per line. The caller sends four r
 | `params.versions` | list of positive integers | yes, on `hello` | The link versions the caller speaks |
 | `params.op` | string | yes, on `call` | The call's name, such as `thread_read` |
 | `params.params` | object | yes, on `call` | The call's own parameters |
-| `params.env_given` | boolean | on five ops | Whether the client was made with `connect({ env })`. `thread_create`, `thread_send`, `thread_interrupt`, `harnesses` and `models` must carry it |
+| `params.env_given` | boolean | on six ops | Whether the client was made with `connect({ env })`. `thread_create`, `thread_send`, `thread_interrupt`, `harnesses`, `models` and the internal `thread_receipt` must carry it |
 | `params.env` | object of strings | no | What a client made with `connect({ env })` hands over |
-| `params.selector` | string | on thread ops | `exact` or `bare`: whether a thread is named by its whole id. `thread_create` and every op that names a thread must carry it |
+| `params.selector` | string | on thread ops | `exact` or `bare`: whether a thread is named by its whole id. `thread_create`, `thread_receipt` and every op that names a thread must carry it |
 | `params.thread` | string | yes, on `subscribe` | The thread to follow |
 | `params.from_seq` | integer, zero or more | no | Start at this `seq` |
 | `params.from_turn` | string | no | Start at this turn |
@@ -302,12 +302,12 @@ Every error body carries one of these codes. The list is fixed in [result.ts](ht
 | `scope_denied` | A call naming a thread | It's another workspace's thread | Pass `all_scope: true` |
 | `alias_taken`, `name_conflict` | `thread_create`, `thread_rename` | A live thread holds that alias or name | Pick another one |
 | `model_not_found`, `model_ambiguous` | `thread_create`, `thread_set_model` | Model resolution failed | Pick an id from `models()` |
-| `thinking_level_unsupported` | Reasoning changes | The harness doesn't list that level | Pick a listed level |
+| `thinking_level_unsupported` | `thread_set_reasoning` on an `omo` thread | omo's own thread tools refused the level. A level a harness doesn't list answers `unsupported` | Pick a level that model takes |
 | `message_too_large` | `thread_create`, `thread_send` | The message is over 32768 bytes | Put the text in a file and name the file |
 | `cursor_stale` | `thread_read` | The cursor doesn't point into the transcript | Read again without `cursor` |
-| `idempotency_conflict` | Keyed writes | The key was used before with other arguments | Use a new key, or the first call's arguments |
+| `idempotency_conflict` | Keyed writes | The key was used before with other arguments, or its first call is still running | Use a new key, the first call's arguments, or retry once the first call has returned |
 | `unsupported` | Many calls | The harness lacks a preset, level, steer or fork, or the link can't serve the call (`no_pipe`, `link_version`, `link_serve_missing`) | Read `details` and `next_action` |
-| `closed` | Thread calls | The thread is closing or archived | Create a new thread |
+| `closed` | Thread calls that change a thread | The thread is closing or archived | Create a new thread |
 | `harness_unavailable` | `thread_create`, `models` | The agent's binary isn't on that machine | Install it, or check `harnesses()` |
 | `device_unavailable` | Calls to another machine | It didn't answer; `details.link.phase` says if the call could have run | For `delivery_unknown`, read the thread before calling again |
 | `expected_turn_mismatch` | `thread_send` | `expected_turn_id` isn't the running turn | Read the thread and send again |
@@ -322,11 +322,11 @@ On the agent wire, a stdout line that isn't JSON is ignored. A frame whose `type
 
 The link carries its version in `hello`. The caller sends `versions: [1]`, and the host answers `link: 1`.
 
-When the host speaks another link version, the call gets `unsupported` with reason `link_version`, and nothing is sent. Clause L05 checks this.
+When the host answers another link version, the caller refuses the call with `unsupported` and reason `link_version`, and nothing more is sent. Clause L05 checks this. The reference host doesn't read `versions`: it answers the one version it speaks.
 
 On the pipe route, a line that isn't a frame, or carries a key no frame has, closes the pipe without dispatching. So does a frame before `hello`, a second `hello`, or an id that doesn't increase.
 
-A call's parameters refuse unknown fields with `invalid_arguments`, because every op's schema sets `additionalProperties: false`. An op the host's `hello` didn't list is refused `unsupported` before anything is sent, with `details.host_revision`.
+A call's parameters refuse unknown fields with `invalid_arguments`, because every op's schema but `install`'s sets `additionalProperties: false`. `install` drops a name it doesn't know. An op the host's `hello` didn't list is refused `unsupported` before anything is sent, with `details.host_revision`.
 
 A host from before the pipe route has no `link serve`. The caller records `old_skill` and uses the per-call route for ten minutes, unless `OMO_HARNESS_LINK=pipe` is set, which refuses with `link_serve_missing`.
 

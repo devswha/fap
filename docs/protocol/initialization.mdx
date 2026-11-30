@@ -21,7 +21,7 @@ The host starts the agent process with these environment variables:
 |---|---|
 | `FAP_VERSION` | always `1` |
 | `FAP_THREAD` | the thread id |
-| `FAP_MODEL` | the requested model, or `default` |
+| `FAP_MODEL` | the requested model, else the spec's `default_model`, else `default` |
 | `FAP_PRESET` | permission preset: `full-access`, `auto`, `accept-edits` or `read-only` |
 | `FAP_REASONING` | reasoning level, when one was asked for |
 | `FAP_SESSION`, `FAP_SESSION_FILE` | present when the process should resume a stored conversation |
@@ -264,7 +264,7 @@ On the agent wire, the host ignores a stdout line that isn't JSON. The reducer i
 
 On the link, the rules are strict. A line that reads as none of the frames, or carries a key none of them has, is no frame, and the host closes the pipe on it.
 
-Version negotiation is done in `hello`. The caller lists the versions it speaks, and a host that offers only a version the caller lacks is answered `unsupported` with reason `link_version` before any call goes out.
+Versions are settled in `hello`. The caller lists the versions it speaks, and the host answers the one it speaks. The reference host doesn't read the list. The caller compares: when the host's `link` is a version it lacks, it refuses the call with `unsupported` and reason `link_version` before any call goes out.
 
 A host from before the pipe route prints its usage on stderr, writes nothing on stdout and exits with code 2. The caller records `old_skill`, serves that machine on the per-call route, and doesn't try the pipe again for ten minutes. A host from before the handshake yields `{ legacy: true }` from `hello` and has no op list, so its calls are sent and its own `Unknown call "<op>".` answer becomes an `unsupported` refusal.
 
