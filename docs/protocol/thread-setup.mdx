@@ -69,7 +69,7 @@ This is the row of an agent attached with a spec file, which has one surface, `d
 | `harnesses[].id` | string | yes | The id you pass as `harness` to `thread_create`. |
 | `harnesses[].label` | string | yes | A human name. |
 | `harnesses[].origin` | `builtin` or `external` | yes | Built into the host, or loaded from a spec or driver file. |
-| `harnesses[].capabilities` | object | yes | What the first available surface offers: `steer`, `resume` and `fork` (booleans), `structured_output` (`native` or `prompted`), `usage` (`tokens`, `tokens+cost` or `none`), the `presets` and `reasoning` levels it accepts, `handover`, `models` (`listed` or `free`) and `placement` (`local` or `relay`). |
+| `harnesses[].capabilities` | object | yes | What the first available surface offers: `steer`, `resume` and `fork` (booleans), `structured_output` (`native` or `prompted`, absent when the harness can't take a `json_schema`), `usage` (`tokens`, `tokens+cost` or `none`), the `presets` and `reasoning` levels it accepts, `handover`, `models` (`listed` or `free`) and `placement` (`local` or `relay`). |
 | `harnesses[].default_model` | string | no | The model used when you don't name one. |
 | `harnesses[].binary` | string or null | yes | The agent's own binary, never the interpreter or bridge. `null` when it wasn't found. |
 | `harnesses[].version` | string or null | yes | The first line the binary prints for `--version`, or `null` when it can't answer. |
@@ -200,7 +200,7 @@ The schema has no required field, but a create without `harness` answers `invali
 | `cwd` | string | no | A folder on that machine. Relative paths resolve against the workspace, which is also the default. |
 | `model` | string | no | A model id, as `models` lists them. Defaults to the driver's default. |
 | `reasoning` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | no | One the harness lists. Defaults to the harness's. |
-| `permission_preset` | `full-access`, `auto`, `accept-edits`, `read-only` | no | One the harness lists. Defaults to `full-access`. |
+| `permission_preset` | `full-access`, `auto`, `accept-edits`, `read-only` | no | One the harness lists. Defaults to `full-access`, or to the harness's first listed preset when it doesn't list `full-access` ([What a host must offer](/protocol/schema#what-a-host-must-offer)). |
 | `idempotency_key` | string | no | A repeat with this key answers the first create. |
 | `fork_from` | string | no | A thread of the same harness whose conversation the new one continues a copy of. |
 | `surface` | string | no | A surface id. Defaults to the first usable one, and it never changes afterwards. |
