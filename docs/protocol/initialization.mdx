@@ -3,9 +3,9 @@ title: "Initialization"
 description: "The hello handshake on both wires"
 ---
 
-FAP has two wires, and each one opens with a `hello`. The agent wire runs between the host and an agent process. The Link runs between a caller and a host on another machine.
+Two of FAP's wires open with a handshake called `hello`. On the agent wire, the host greets each agent process it starts. On the link, a caller greets a host on another machine before it sends that host any call.
 
-This page covers the opening handshake on both. Turns, calls and events after the handshake are described on the sibling pages, and the full wire is in [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md) and [references/link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md).
+This page covers both handshakes. Read the first half if you're writing an agent, and the second if you're calling another machine. Turns, calls and events after the handshake are described on the sibling pages, and the full wire is in [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md) and [references/link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md).
 
 ## Agent wire
 
@@ -105,11 +105,13 @@ The host only sends `hello` to an agent that a spec file declares. A spec is a `
 | `usage` | string | no | what `usage` frames carry: `tokens` (the default), `tokens+cost` or `none` |
 | `env` | object of strings | no | extra environment for the agent |
 
-The checks are in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts). A file that fails them shows up under `rejected` in `harnesses()`, with a reason naming the field at fault, such as `fap: must be 1`.
+The checks are in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts). A file that fails them shows up under `rejected` in `harnesses()`, with a reason naming the field at fault, such as `FAP spec: fap: must be 1`. [Spec files](/examples/spec-files) walks through the fields.
 
 ## Link
 
-A Link opens with its own `hello`. The answer names the link version, the ops the host supports, the access ceiling and a stable host id, so a caller can check what a far host knows before calling it.
+A link is the connection a caller uses to reach a host. Before its first call to another machine, the caller sends that host a `hello` of its own. The answer names the link version, the ops (calls) the host supports, the access ceiling and a stable host id, so a caller can check what a far host knows before calling it.
+
+The SDK does this for you. You only see the handshake when it fails, as one of the errors [below](#errors).
 
 On the pipe route the Link speaks JSON-RPC 2.0, one object per line. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
 
@@ -204,7 +206,7 @@ sequenceDiagram
 
 ### What the caller does with the answer
 
-A caller keeps what it learned in `<state_dir>/links/<device>.json`. It records `host_id` the first time and refreshes `ops`, `skill_head` and `checked_at` on every later `hello`.
+A caller keeps what it learned in `<state_dir>/links/<device>.json`, where `<state_dir>` is its state folder, `~/.local/state/omo-harness` by default. It records `host_id` the first time and refreshes `ops`, `skill_head` and `checked_at` on every later `hello`.
 
 The per-call route sends one remote command per call instead of holding a pipe. On that route, a record older than ten minutes costs one `hello` before the next call.
 
@@ -287,7 +289,7 @@ const harness = connect()
 const made = await harness.thread_create({ harness: "my-agent", prompt: "Reply with pong" })
 ```
 
-The host spawns `my-agent --fap` with `FAP_VERSION=1`, `FAP_THREAD` set to the new thread id, `FAP_MODEL=default` and `FAP_PRESET=full-access`. The lines on the agent's stdin and stdout read:
+The host spawns `my-agent --fap` with `FAP_VERSION=1`, `FAP_THREAD` set to the new thread id, `FAP_MODEL=default` and `FAP_PRESET=full-access`. The lines on the agent's stdin and stdout read as follows. The host writes `hello` and `prompt`, and the agent writes the rest:
 
 ```json
 { "type": "hello", "id": "h1", "fap": 1 }
@@ -307,7 +309,7 @@ To run the same thread on another machine, start from `harness.device("build-box
 
 Every frame is written by `encode` in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts) in one key order. [frames.ndjson](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/fixtures/link/frames.ndjson) holds a line of every frame kind, and conformance clause L01 checks that each round-trips.
 
-To check the attachment, run the conformance kit against a stand-in:
+To check the attachment, run the conformance kit against a stand-in, a test agent with the kit's hooks added. [A minimal agent](/examples/minimal-agent#check-it-with-the-conformance-kit) explains what a stand-in needs.
 
 ```sh
 bun ~/.agents/skills/omo-harness/scripts/conformance.ts --driver my-agent.json --binary my-stand-in.ts
