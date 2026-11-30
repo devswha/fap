@@ -3,22 +3,74 @@ title: "Introduction"
 description: "Run coding agents in the background with one protocol"
 ---
 
-FAP, the For Agent Protocol, is the contract between a program that wants work done and the coding agent that does it.
+FAP, the For Agent Protocol, is a contract between a program that wants work done and the coding agent that does it. The program starts the agent, goes on with other work and is woken when the agent finishes.
 
 Most agent integrations assume a person is watching. An editor opens a session, streams the answer into a panel and asks the user before each risky step.
 
-Orchestrators work differently. They start many agents at once, go do something else and need to be woken when a turn ends. Some of those agents run on another machine.
+Orchestrators work differently. They start many agents at once, need to be woken when one of them finishes, and often run some of them on another machine. FAP is built for that case.
 
-FAP is built for that second case.
+## The pieces
+
+These eight words appear on every page.
+
+| Term | What it is |
+|---|---|
+| Caller | The program that wants work done: a script, an orchestrator or another agent. |
+| Agent | The coding agent that does the work, such as Claude Code, Codex or a program you wrote. |
+| Host | The program between them. It starts agent processes, keeps threads and records what agents report. The reference host is [omo-harness](https://github.com/sisyphuslabs/omo-harness-skill). |
+| Harness | An agent as the host lists it. Calls name an agent by its harness id, as in `harness: "claude"`. |
+| Thread | One conversation with one agent. |
+| Turn | One message to the agent and everything the agent does until it answers. Turns are numbered `t0001`, `t0002` and so on. |
+| Receipt | What the host answers when you send a message. It tells you how to wait for that turn without polling. |
+| Link | The connection from a caller to a host. The same calls cross it whether the host is on this machine or on another one. |
 
 ## Two sides, one contract
 
-A caller speaks thread calls such as `thread_create`, `thread_send`, `thread_read`, `thread_interrupt` and `thread_close`. Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`, and nothing throws.
-An agent speaks the agent wire, which is one JSON object per line on stdin and stdout. The host sends `hello`, `prompt`, `steer` and `abort`, and the agent answers with `ready`, `ack`, event frames and a final `turn_ended`. The frames are defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
+A caller talks to the host with thread calls: `thread_create`, `thread_send`, `thread_read`, `thread_interrupt`, `thread_close` and a few more. Every call answers with one of two shapes and doesn't throw for a refusal, so you check `kind` first.
 
-The host sits between them. It keeps threads (one conversation with an agent), turns (one message and the agent's answer to it) and an ordered event log.
+```js
+const made = await fap.thread_create({ harness: "claude", prompt: "Fix the failing test" })
+// { kind: "ok", thread: { ... }, prompt: { turn_id: "t0001", watch_command: "...", ... } }
+// or { kind: "error", error: { code, message, next_action?, details? } }
+```
 
-Every `thread_create` with a `prompt` and every `thread_send` answers with a receipt. The receipt holds a `watch_command` you can arm as a monitor and a `result_path` (or `remote_result_path` on another machine) where the turn's `result.json` is written once. Callers wait on one of those instead of polling.
+An agent talks to the host over the agent wire, which is one JSON object per line on the agent's stdin and stdout. Each object is called a frame. The host sends `hello`, `prompt`, `steer` and `abort`. The agent answers with `ready` and `ack`, reports its work in event frames, and closes every turn with `turn_ended`.
+
+```text
+host  > {"type":"hello","id":"h1","fap":1}
+agent < {"type":"ready","id":"h1"}
+host  > {"type":"prompt","id":"p1","turn_id":"t0001","message":"Fix the failing test"}
+agent < {"type":"ack","id":"p1","status":"active"}
+agent < {"type":"assistant","text":"Fixed. The parser dropped the timezone."}
+agent < {"type":"turn_ended","status":"success"}
+```
+
+Neither side needs code from the other. A caller never sees a frame, and an agent never sees a call. The frames are defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
+
+## Waiting without polling
+
+A turn can run for seconds or for an hour. Every `thread_create` with a `prompt` and every `thread_send` answers with a receipt, and the receipt carries two ways to wait.
+
+- `watch_command` is a shell command that prints one line per event and exits once the thread is idle. Run it in the background and read the thread when it exits.
+- `result_path` names the turn's `result.json`, which is written once when the turn ends. For a thread on another machine the field is `remote_result_path`.
+
+[Receipts and watching](/protocol/receipts) covers both.
+
+## Other machines
+
+`device(name)` returns the same calls, run on another machine. A thread there is addressed as `<device>/<thread id>`, and its receipt's `watch_command` still runs on your machine. [Other machines](/protocol/link) covers how the calls travel.
+
+## Try it
+
+The reference host needs [Bun](https://bun.sh) 1.4 or newer, on macOS or Linux. Nothing is built: Bun runs the TypeScript sources directly. Clone the host and link it at the path every example imports from.
+
+```sh
+gh repo clone sisyphuslabs/omo-harness-skill ~/.omo-harness-skill-src
+mkdir -p ~/.agents/skills
+ln -sfn ~/.omo-harness-skill-src ~/.agents/skills/omo-harness
+```
+
+Then pick a starting point. [A minimal agent](/examples/minimal-agent) writes an agent in one file and runs a turn on it, with no account and no model. [Calling from code](/examples/calling-from-code) drives an agent you already have installed and signed in.
 
 ## Why not just ACP
 
@@ -30,5 +82,5 @@ The [Related protocols](/get-started/related-protocols) page has the full compar
   <Card title="Architecture" icon="sitemap" href="/get-started/architecture">How the caller, host and agent fit together.</Card>
   <Card title="Protocol overview" icon="book" href="/protocol/overview">Calls, frames and lifecycles.</Card>
   <Card title="Write an agent" icon="robot" href="/examples/minimal-agent">A complete agent in one file.</Card>
-  <Card title="Schema" icon="brackets-curly" href="/protocol/schema">Every op, generated from the registry.</Card>
+  <Card title="Schema" icon="brackets-curly" href="/protocol/schema">Every call and its parameters.</Card>
 </CardGroup>
