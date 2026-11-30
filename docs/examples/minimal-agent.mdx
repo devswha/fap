@@ -139,7 +139,7 @@ One detail changes when the caller is itself an agent. A thread created from ins
 
 ## Check it with the conformance kit
 
-The reference repo ships a conformance kit, [`conformance.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/conformance.ts). It runs real threads through the host and checks the mechanics a caller relies on: a first turn, the session and its resume, a failing turn, interrupt, queue order, steer, structured output, usage, the ready signal and recovery after a crash.
+The reference repo ships a conformance kit, [`conformance.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/conformance.ts). It runs real threads through the host and checks the mechanics a caller relies on: a first turn, the session and its resume, a failing turn, interrupt, queue order, steer, structured output, usage, the ready signal and recovery after a crash. It judges an agent as the reference host runs it, not a host: a second host is held to [What a host must offer](/protocol/schema#what-a-host-must-offer).
 
 The kit can't run against a real agent, because it needs switches no real agent has, such as holding a turn open or failing on purpose. It runs against a stand-in instead: a test agent that speaks FAP the way yours does and also follows the kit's protocol in [`protocol.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/conformance/protocol.ts). A stand-in does three extra things.
 

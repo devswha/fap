@@ -55,6 +55,26 @@ A `write` op is never sent twice. If its answer is lost on a call to another mac
 
 A few words in the descriptions need a gloss. A harness is an agent as the host lists it, and a surface is one way of running a harness. A workspace is the folder a client works in, and a client sees only that workspace's threads unless it passes `all_scope`. A device is a named machine, and the fleet is every thread on every machine a caller can reach. The skill is the host software itself, omo-harness, which installs as a folder at `~/.agents/skills/omo-harness`.
 
+## What a host must offer
+
+omo-harness is the reference host, but any program can be a FAP host. This section says which parts a second host has to implement and which it may leave out. A caller learns what a host offers from the `ops` list its `hello` answers and from each harness's `capabilities` in `harnesses()`, so a host that leaves something out says so there and never fails silently.
+
+| Part | A host must | A host may leave it out by |
+|---|---|---|
+| `harnesses`, `thread_create`, `thread_send`, `thread_read`, `thread_list`, `thread_interrupt`, `thread_close` | offer every one | (none: these are the core) |
+| `thread_send` with `delivery: "auto"` or `"follow_up"` on a thread whose turn is running | queue the message as its own turn behind the running one, answer `delivery: "follow_up"` with that turn's `turn_id`, run queued turns one at a time in order, and show them as `queued` in `thread_read` | (none: refusing a send because the agent is busy breaks every caller that sends twice) |
+| `delivery: "steer"` | steer only where the harness lists `steer: true` | listing `steer: false` and answering `unsupported`, so the caller sends `follow_up` instead |
+| `permission_preset` | apply every preset a harness lists in `capabilities.presets` | not listing it. A preset the harness doesn't list answers `unsupported` with `details.supported`. When the caller leaves `permission_preset` out, the host uses `full-access` if the harness lists it and otherwise the first preset it lists, and `thread_read` reports the preset in use |
+| `models` | answer for every harness it lists | answering `unsupported` with reason `models_unlisted` (the harness then takes any model name), or leaving `models` out of `ops` |
+| `fork_from` | continue a copy of the named thread's conversation where the harness lists `fork: true` | listing `fork: false` and answering `unsupported` |
+| `json_schema` | apply it where the harness lists `structured_output` (`native` or `prompted`) | leaving `structured_output` out of that harness's `capabilities` and answering `unsupported` |
+| `thread_retract`, `thread_set_model`, `thread_set_reasoning`, `thread_rename`, `devices`, `fleet` | follow this page where it offers them | leaving them out of `ops` |
+| `install` | (nothing) | leaving it out. It installs the reference host itself, so it belongs to omo-harness and not to FAP |
+
+An op a host leaves out of `ops` answers `unsupported` with `details.op`, as [Thread setup](/protocol/thread-setup) describes. A host may add its own parameters, results and ops, as long as it names them so they can't collide with a later FAP name.
+
+The [conformance kit](/examples/minimal-agent#check-it-with-the-conformance-kit) checks an agent as the reference host runs it. It doesn't check a second host: that host is judged against this section and the pages it links.
+
 ## thread_create
 
 Create a thread. With a `prompt`, its first turn starts at once.
