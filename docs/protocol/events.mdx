@@ -5,7 +5,9 @@ description: "What an agent reports while it works"
 
 An agent reports progress with frames on its stdout, one JSON object per line. The host folds them into the thread's event log, where each stored event gets an increasing `seq`.
 
-This page covers both ends of that stream. First comes what an agent writes, then what a caller reads back with `events()`, and last how events travel to another machine.
+This page covers both ends of that stream. First comes what an agent writes, then what a caller reads back with `events()`, and last how events travel from another machine.
+
+The two ends use different names. An agent's frames carry a `type`, such as `assistant` or `tool_start`. The events a caller reads carry a `kind`, such as `assistant` or `tool`, and there are fewer of them: the host joins text pieces into one event, stores a tool's start and end as two `tool` events, and keeps thinking, usage and notices in the log without streaming them.
 
 The wire is defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts). The host folds frames into a turn in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts).
 
@@ -104,8 +106,8 @@ The host records each piece as an event of type `text`. When `turn_ended` carrie
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `type` | string | yes | Always `usage`. |
-| `input_tokens` | number | no | Input tokens. A missing count is read as 0. |
-| `output_tokens` | number | no | Output tokens. A missing count is read as 0. |
+| `input_tokens` | number | yes | Input tokens. A missing count is read as 0. |
+| `output_tokens` | number | yes | Output tokens. A missing count is read as 0. |
 | `cache_read_tokens` | number | no | Tokens read from cache. Read as 0 when absent. |
 | `thinking_tokens` | number | no | Reasoning tokens. Read as 0 when absent. |
 | `cost_usd` | number | no | The turn's cost in US dollars. |
@@ -199,9 +201,9 @@ for await (const ev of harness.events({ thread: "fix-date", replay: true, until_
 }
 ```
 
-`replay` starts from the thread's first event, `from_seq` starts at a known `seq`, and `until_idle` ends the iterator at `idle`.
+`harness` here is the client `connect()` returns. `replay` starts from the thread's first event, `from_seq` starts at a known `seq`, and `until_idle` ends the iterator at `idle`.
 
-Without `replay`, `from_turn` or `from_seq`, a stream skips turns that had already ended.
+Without `replay`, `from_turn` or `from_seq`, a stream skips turns that had already ended. So to read a turn that may be over by the time you ask, pass `from_turn` with the receipt's `turn_id`.
 
 ### The events request
 
@@ -221,23 +223,23 @@ Without `replay`, `from_turn` or `from_seq`, a stream skips turns that had alrea
 
 ### Stored events
 
-Each yielded event carries `seq`, `turn_id` and `at`, plus the fields of its kind.
+Each yielded event carries `seq`, `turn_id` and `at`, plus the fields of its kind. The one exception is `idle`, which is `{ "kind": "idle" }` and nothing else.
 
 ```json
-{ "kind": "turn_ended", "seq": 14, "turn_id": "t0002", "at": "2025-01-01T10:00:00Z", "status": "success", "response": "Done." }
+{ "kind": "turn_ended", "seq": 14, "turn_id": "t0002", "at": "2025-01-01T10:00:00.000Z", "status": "success", "response": "Done." }
 ```
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `kind` | string | yes | One of the kinds below. |
-| `seq` | number | yes | The event's position in the thread's log. It increases with each event. |
-| `turn_id` | string | yes | The turn the event belongs to. |
-| `at` | | yes | When the event was stored. Its type isn't given here. |
+| `seq` | number | yes, except `idle` | The event's position in the thread's log. It increases with each event. The numbers you see have gaps, because the events that aren't yielded take numbers too. |
+| `turn_id` | string | yes, except `idle` | The turn the event belongs to. |
+| `at` | string | yes, except `idle` | When the event was stored, as an ISO 8601 time. |
 
 | Kind | Fields | Meaning |
 |---|---|---|
 | `turn_started` | `model` | A turn began on this model. |
-| `tool` | `name`, `content`, `failed?` | A tool call. `content` is the input at start and the output at end. |
+| `tool` | `name`, `content`, `failed?` | One end of a tool call. `content` is a string: the input as JSON text on the start event, and the output on the end event. |
 | `assistant` | `text` | The answer text gathered until a tool starts or the turn ends. |
 | `steered` | `steer_id` | A steer went into the running turn. |
 | `turn_ended` | `status`, `response`, `error?` | The turn is over. |
@@ -249,11 +251,11 @@ A stored `turn_ended` status is `success`, `error`, `canceled`, `interrupted` or
 
 ### Approvals and questions
 
-A runner is the background process that runs a thread's turns, so it has no human to ask. Every approval or question a harness raises is answered by the thread's permission preset (`full-access`, `auto`, `accept-edits` or `read-only`) and logged as a `notice`, such as `declined command (read-only)`.
+A runner is the background process that runs a thread's turns, so it has no human to ask. Every approval or question a built-in harness raises is answered by the thread's permission preset (`full-access`, `auto`, `accept-edits` or `read-only`) and logged as a `notice`, such as `declined command (read-only)`. [Tool calls](/protocol/tool-calls#permissions) has the table of answers.
 
 ### The cursor
 
-`subscribe()` follows a thread through its Link, the connection a caller uses to reach a machine, this one included. Its first value is a cursor.
+`subscribe()` is `events()` with a bookmark. It follows a thread through its link, the connection a caller uses to reach a host, and its first value is a cursor.
 
 ```json
 { "kind": "cursor", "seq": 13 }
@@ -264,9 +266,11 @@ A runner is the background process that runs a thread's turns, so it has no huma
 | `kind` | string | yes | Always `cursor`. |
 | `seq` | number | yes | The `seq` the following events start after. |
 
-A caller that loses the stream can resume with `from_seq: seq + 1` and miss nothing. `cli.ts events <thread> --cursor` prints the same cursor first.
+A caller that loses the stream resumes with `from_seq` set to one more than the last `seq` it saw, and misses nothing. If it saw no event yet, that's the cursor's `seq` plus one. `cli.ts events <thread> --cursor` prints the same cursor first.
 
 ## Events over a pipe
+
+You don't write these frames yourself. `events()` and the watch command send them for you when the thread is on another machine. This section is for reading a trace or writing a host.
 
 On another machine, a subscription rides the pipe route as JSON-RPC 2.0, one object per line. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts), and [the Link reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md) covers the whole route.
 
@@ -282,7 +286,7 @@ On another machine, a subscription rides the pipe route as JSON-RPC 2.0, one obj
 | `id` | number | yes | A positive integer, higher than every earlier id on this pipe. The subscription is known by it. |
 | `method` | string | yes | Always `subscribe`. |
 | `params.thread` | string | yes | The thread, non-empty. |
-| `params.from_seq` | number | no | A whole number, zero or more. |
+| `params.from_seq` | number | no | Start at this `seq`. A whole number, zero or more. |
 | `params.from_turn` | string | no | The turn to start at. |
 | `params.replay` | boolean | no | Start from the first event. |
 | `params.until_idle` | boolean | no | End at `idle`. |
@@ -462,7 +466,7 @@ The agent writes these lines on stdout:
 { "type": "turn_ended", "status": "success" }
 ```
 
-The reducer turns them into these events, in order:
+The reducer turns them into these steps, in order. Steps are the host's internal form, one per frame:
 
 ```json
 { "type": "tool_start", "id": "c1", "name": "bash", "input": { "command": "bun test" } }
@@ -472,7 +476,20 @@ The reducer turns them into these events, in order:
 { "type": "usage", "usage": { "input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 0, "thinking_tokens": 0, "total_tokens": 120 } }
 ```
 
-`session` and `turn_ended` produce no event. They update the turn's state, and the next process gets `FAP_SESSION=conv-1`.
+`session` and `turn_ended` produce no step. They update the turn's state, and the next process gets `FAP_SESSION=conv-1`.
+
+The host then writes the steps to the thread's event log. A caller that runs `events({ thread, replay: true, until_idle: true })` gets this:
+
+```json
+{ "seq": 1, "turn_id": "t0001", "at": "2025-01-01T10:00:00.000Z", "kind": "turn_started", "model": "default" }
+{ "seq": 2, "turn_id": "t0001", "at": "2025-01-01T10:00:00.500Z", "kind": "tool", "name": "bash", "content": "{\"command\":\"bun test\"}" }
+{ "seq": 3, "turn_id": "t0001", "at": "2025-01-01T10:00:02.000Z", "kind": "tool", "name": "bash", "content": "1 fail", "failed": true }
+{ "seq": 5, "turn_id": "t0001", "at": "2025-01-01T10:00:03.000Z", "kind": "assistant", "text": "One test still fails." }
+{ "seq": 6, "turn_id": "t0001", "at": "2025-01-01T10:00:03.001Z", "kind": "turn_ended", "status": "success", "response": "One test still fails." }
+{ "kind": "idle" }
+```
+
+The two text pieces arrive as one `assistant` event. `seq` 4 is the `usage` event, which stays in the log and isn't yielded.
 
 The host's `outcomeOf` function then builds the turn's outcome. Since `turn_ended` has no `response`, the answer is the joined text.
 
