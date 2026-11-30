@@ -5,7 +5,7 @@ description: "The hello handshake on both wires"
 
 Two of FAP's wires open with a handshake called `hello`. On the agent wire, the host greets each agent process it starts. On the link, a caller greets a host on another machine before it sends that host any call.
 
-This page covers both handshakes. Read the first half if you're writing an agent, and the second if you're calling another machine. Turns, calls and events after the handshake are described on the sibling pages, and the full wire is in [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/fap.md) and [references/link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/link.md).
+This page covers both handshakes. Read the first half if you're writing an agent, and the second if you're calling another machine. Turns, calls and events after the handshake are described on the sibling pages, and the full wire is in [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/fap.md) and [references/link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/link.md).
 
 ## Agent wire
 
@@ -105,7 +105,7 @@ The host only sends `hello` to an agent that a spec file declares. A spec is a `
 | `usage` | string | no | what `usage` frames carry: `tokens` (the default), `tokens+cost` or `none` |
 | `env` | object of strings | no | extra environment for the agent |
 
-The checks are in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-spec.ts). A file that fails them shows up under `rejected` in `harnesses()`, with a reason naming the field at fault, such as `FAP spec: fap: must be 1`. [Spec files](/examples/spec-files) walks through the fields.
+The checks are in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-spec.ts). A file that fails them shows up under `rejected` in `harnesses()`, with a reason naming the field at fault, such as `FAP spec: fap: must be 1`. [Spec files](/examples/spec-files) walks through the fields.
 
 ## Link
 
@@ -113,7 +113,7 @@ A link is the connection a caller uses to reach a host. Before its first call to
 
 The SDK does this for you. You only see the handshake when it fails, as one of the errors [below](#errors).
 
-On the pipe route the link speaks JSON-RPC 2.0, one object per line. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/link/frames.ts).
+On the pipe route the link speaks JSON-RPC 2.0, one object per line. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/frames.ts).
 
 ### hello request (caller to host)
 
@@ -151,7 +151,7 @@ The reply's `result` is the `hello` call's answer without `kind`.
 | `result.host_id` | string | no | the id kept in `<state_dir>/host.json`; absent from an older host that predates it |
 | `result.skill_head` | string | no | the commit the host's omo-harness checkout is at |
 
-The `Hello` type is in [link.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/link/link.ts), and the op list comes from [catalog.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/ops/catalog.ts).
+The `Hello` type is in [link.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/link.ts), and the op list comes from [catalog.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/ops/catalog.ts).
 
 <Note>Planned. Every op declares `read`, `operate` or `full`, and `hello` reports `access: "full"` and `preset_ceiling: "full-access"`, but no route checks a call against them yet.</Note>
 
@@ -233,7 +233,7 @@ sequenceDiagram
 
 ## Errors
 
-Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`. Act on `next_action`, which names the call that fixes the problem. The codes are listed in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/core/result.ts), and the link failures in [outcome.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/link/outcome.ts).
+Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`. Act on `next_action`, which names the call that fixes the problem. The codes are listed in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/core/result.ts), and the link failures in [outcome.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/outcome.ts).
 
 | Code | When | Why | What to do |
 |---|---|---|---|
@@ -260,7 +260,7 @@ These fields carry a version.
 | `versions` | Link `hello` request params | the link versions the caller speaks, `[1]` |
 | `link` | Link `hello` answer | `1` |
 
-On the agent wire, the host ignores a stdout line that isn't JSON. The reducer in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-frames.ts) ignores a frame whose `type` it doesn't know and reads only the fields it names.
+On the agent wire, the host ignores a stdout line that isn't JSON. The reducer in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-frames.ts) ignores a frame whose `type` it doesn't know and reads only the fields it names.
 
 On the link, the rules are strict. A line that reads as none of the frames, or carries a key none of them has, is no frame, and the host closes the pipe on it.
 
@@ -272,7 +272,7 @@ A host from before the pipe route prints its usage on stderr, writes nothing on 
 
 ## Worked example
 
-This example attaches an agent and follows its first launch. The agent side mirrors [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/tests/support/fake-fap.ts), the complete stand-in agent the generic FAP driver passes against.
+This example attaches an agent and follows its first launch. The agent side mirrors [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/tests/support/fake-fap.ts), the complete stand-in agent the generic FAP driver passes against.
 
 First, save a spec as `~/.config/omo-harness/drivers/my-agent.json`:
 
@@ -307,7 +307,7 @@ To run the same thread on another machine, start from `fap.device("build-box")`.
 { "jsonrpc": "2.0", "id": 1, "result": { "link": 1, "ops": ["thread_create", "..."], "access": "full", "preset_ceiling": "full-access", "host_id": "..." } }
 ```
 
-Every frame is written by `encode` in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/link/frames.ts) in one key order. [frames.ndjson](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/tests/fixtures/link/frames.ndjson) holds a line of every frame kind, and conformance clause L01 checks that each round-trips.
+Every frame is written by `encode` in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/frames.ts) in one key order. [frames.ndjson](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/tests/fixtures/link/frames.ndjson) holds a line of every frame kind, and conformance clause L01 checks that each round-trips.
 
 To check the attachment, run the conformance kit against a stand-in, a test agent with the kit's hooks added. [A minimal agent](/examples/minimal-agent#check-it-with-the-conformance-kit) explains what a stand-in needs.
 

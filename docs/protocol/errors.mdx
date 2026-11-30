@@ -14,11 +14,11 @@ if (made.kind === "error") {
 }
 ```
 
-This page covers the error answer, every error code, the pipe route's error frames, and how a failed call to another machine tells you whether it ran. If you only call agents on your own machine, the first two sections are all you need. For the calls themselves, see the [FAP reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/fap.md). For routes and frames between machines, see [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/link.md).
+This page covers the error answer, every error code, the pipe route's error frames, and how a failed call to another machine tells you whether it ran. If you only call agents on your own machine, the first two sections are all you need. For the calls themselves, see the [FAP reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/fap.md). For routes and frames between machines, see [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/link.md).
 
 ## The error answer
 
-The shape is defined in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/core/result.ts). Here's a refusal from a call to another machine that didn't answer.
+The shape is defined in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/core/result.ts). Here's a refusal from a call to another machine that didn't answer.
 
 ```json
 {
@@ -76,7 +76,7 @@ These are the keys the reference host sets. Others may appear.
 
 ## Error codes
 
-The full list lives in `ERROR_CODES` in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/core/result.ts).
+The full list lives in `ERROR_CODES` in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/core/result.ts).
 
 | Code | When | Why | What to do |
 |---|---|---|---|
@@ -100,7 +100,7 @@ The full list lives in `ERROR_CODES` in [result.ts](https://github.com/sisyphusl
 
 ## Link failure reasons
 
-A call to another machine that fails says how far it got, because that decides whether you can send it again. The logic lives in [outcome.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/link/outcome.ts).
+A call to another machine that fails says how far it got, because that decides whether you can send it again. The logic lives in [outcome.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/outcome.ts).
 
 A `not_reached` call can't have run. An `unanswered` call was sent and no whole answer came back, so it may have run.
 
@@ -208,7 +208,7 @@ sequenceDiagram
 
 ## Errors on the pipe frames
 
-The pipe route speaks JSON-RPC 2.0, one object per line. Its frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/link/frames.ts).
+The pipe route speaks JSON-RPC 2.0, one object per line. Its frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/frames.ts).
 
 A call's refusal travels inside a normal `result`, as the call's own `{ kind: "error", error }` answer. A JSON-RPC `error` reply is used only when the request itself failed on the host.
 
@@ -273,7 +273,7 @@ sequenceDiagram
 
 ## Errors at the agent wire
 
-An agent attached over FAP doesn't send error codes. It reports trouble in frames, which the host turns into turn results. The frames are defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-spec.ts) and read in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-frames.ts).
+An agent attached over FAP doesn't send error codes. It reports trouble in frames, which the host turns into turn results. The frames are defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-spec.ts) and read in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-frames.ts).
 
 ### Rejected prompt
 
@@ -353,7 +353,7 @@ A host from before the handshake answers `hello` with `unsupported` and `next_ac
 
 ## Worked example
 
-This example follows section 2 of [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/fap.md). It creates a thread on another machine and handles a refusal the way the error answer is meant to be used.
+This example follows section 2 of [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/fap.md). It creates a thread on another machine and handles a refusal the way the error answer is meant to be used.
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
@@ -378,7 +378,7 @@ if (made.kind === "error") {
 const read = await far.thread_read({ thread: made.thread.thread, wait_ms: 120_000 })
 ```
 
-If the pipe ended after the create went out, the answer looks like this. The `next_action` text comes from `recoveryAction` in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/core/result.ts).
+If the pipe ended after the create went out, the answer looks like this. The `next_action` text comes from `recoveryAction` in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/core/result.ts).
 
 ```json
 {

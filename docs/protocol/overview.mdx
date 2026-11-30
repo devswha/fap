@@ -63,9 +63,9 @@ sequenceDiagram
 
 | Wire | Between | Carries | Defined in |
 |---|---|---|---|
-| Call surface | Caller and host | Calls such as `thread_create`, each answered `{ kind: "ok" }` or `{ kind: "error" }` | [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/core/result.ts) |
-| Agent wire | Host and one agent process | One JSON frame per line on the agent's stdin and stdout | [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-spec.ts) |
-| Link | A caller on one machine and the host on another | JSON-RPC 2.0, one object per line | [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/link/frames.ts) |
+| Call surface | Caller and host | Calls such as `thread_create`, each answered `{ kind: "ok" }` or `{ kind: "error" }` | [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/core/result.ts) |
+| Agent wire | Host and one agent process | One JSON frame per line on the agent's stdin and stdout | [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-spec.ts) |
+| Link | A caller on one machine and the host on another | JSON-RPC 2.0, one object per line | [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/frames.ts) |
 
 ## Call surface shapes
 
@@ -448,16 +448,16 @@ A host from before the pipe route has no `link serve`. The caller records `old_s
 
 ## Worked example
 
-This example runs a FAP agent end to end. The agent is a spec plus a program that speaks the wire, as the test stand-in [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/tests/support/fake-fap.ts) does in one file.
+This example runs a FAP agent end to end. The agent is a spec plus a program that speaks the wire, as the test stand-in [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/tests/support/fake-fap.ts) does in one file.
 
-First, the spec goes in `~/.config/omo-harness/drivers/my-agent.json`. Its shape is checked by `specProblem` in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-spec.ts).
+First, the spec goes in `~/.config/omo-harness/drivers/my-agent.json`. Its shape is checked by `specProblem` in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-spec.ts).
 
 ```json
 { "fap": 1, "id": "my-agent", "label": "My agent", "wire": "fap",
   "command": ["my-agent", "--fap"], "steer": true, "resume": true, "usage": "tokens" }
 ```
 
-Then a caller creates a thread and waits for the turn, using the SDK the way [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/fap.md) shows.
+Then a caller creates a thread and waits for the turn, using the SDK the way [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/fap.md) shows.
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
@@ -480,7 +480,7 @@ On the agent's stdin and stdout the turn reads like this. Lines starting `>` are
 < {"type":"turn_ended","status":"success"}
 ```
 
-The host folds these frames with `reduce` and `outcomeOf` in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-frames.ts). With no `response` on `turn_ended`, the answer is the joined `assistant` text, `pong`.
+The host folds these frames with `reduce` and `outcomeOf` in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-frames.ts). With no `response` on `turn_ended`, the answer is the joined `assistant` text, `pong`.
 
 `usage` becomes `total_tokens: 121`, and `read.turn` shows `status: "success"`, `response: "pong"` and the usage. A second `thread_send` starts a process with `FAP_SESSION=sess-42`, and `thread_close` leaves no process behind.
 

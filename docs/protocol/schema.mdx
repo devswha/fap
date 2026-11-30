@@ -5,7 +5,7 @@ description: "Every FAP v1 operation and its parameters, from the reference regi
 
 An op is one call a caller can make, such as `thread_create`. This page lists every op of FAP v1 with its parameters. The pages named under each op describe what it answers.
 
-The tables are rendered from the op registry in [scripts/src/ops](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/ops/index.ts) at commit `38cd749`. The same data is in this repository as JSON, in [`schema/ops.json`](https://github.com/sisyphuslabs/fap/blob/main/schema/ops.json), where each op's `input` is a JSON Schema.
+The tables are rendered from the op registry in [scripts/src/ops](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/ops/index.ts) at commit `6e35377`. The same data is in this repository as JSON, in [`schema/ops.json`](https://github.com/sisyphuslabs/fap/blob/main/schema/ops.json), where each op's `input` is a JSON Schema.
 
 ## How to read this page
 
@@ -22,7 +22,7 @@ A few rules hold for every op.
 
 Three ops are internal and aren't in the table: `hello`, `thread_receipt` and `fleet_local`. No client has a method for them, though `call(op, params)` still runs each by name. A host that other machines call has to answer them, so [Internal ops](#internal-ops) describes each.
 
-The event streams aren't ops either. `events()`, `subscribe()`, `watch_all()` and `fleet_events()` are methods of the SDK client. [Events](/protocol/events) and [Receipts and watching](/protocol/receipts) cover the first three, and [fleet.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/fleet.md) the last.
+The event streams aren't ops either. `events()`, `subscribe()`, `watch_all()` and `fleet_events()` are methods of the SDK client. [Events](/protocol/events) and [Receipts and watching](/protocol/receipts) cover the first three, and [fleet.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/fleet.md) the last.
 
 ## Access and retry
 
@@ -259,7 +259,7 @@ It answers `{ harness, default?, models }`. A harness that can't list its models
 
 Read a fleet snapshot: every thread on every reachable machine, with who started it.
 
-It answers `{ as_of, machines, nodes, roots, external }`. A machine that fails or doesn't answer within `timeout_ms` is a row marked unreachable, with its error. [fleet.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/fleet.md) describes the snapshot.
+It answers `{ as_of, machines, nodes, roots, external }`. A machine that fails or doesn't answer within `timeout_ms` is a row marked unreachable, with its error. [fleet.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/fleet.md) describes the snapshot.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -313,8 +313,8 @@ On the link, a `thread_receipt` call carries `env_given` and `selector` like the
 
 ### fleet_local
 
-Reads one machine's rows for the fleet snapshot. It takes `{ include_archived? }` and answers `{ machine, host_id, as_of, nodes, aliases, skill_head? }`. [fleet.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/references/fleet.md) describes the rows.
+Reads one machine's rows for the fleet snapshot. It takes `{ include_archived? }` and answers `{ machine, host_id, as_of, nodes, aliases, skill_head? }`. [fleet.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/references/fleet.md) describes the rows.
 
 ## Agent wire frames
 
-The agent wire isn't an op. Its frames are listed in the [overview](/protocol/overview#agent-wire-shapes), [Initialization](/protocol/initialization), [Prompt turn](/protocol/prompt-turn) and [Events](/protocol/events), and defined in [`scripts/src/driver/fap-spec.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/38cd749/scripts/src/driver/fap-spec.ts).
+The agent wire isn't an op. Its frames are listed in the [overview](/protocol/overview#agent-wire-shapes), [Initialization](/protocol/initialization), [Prompt turn](/protocol/prompt-turn) and [Events](/protocol/events), and defined in [`scripts/src/driver/fap-spec.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-spec.ts).
