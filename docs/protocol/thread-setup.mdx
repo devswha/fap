@@ -581,7 +581,7 @@ Versions are settled by the link's `hello`. The caller sends the versions it spe
 
 A call to an op the host's `hello` didn't list is refused before it's sent. It answers `unsupported` with `details: { op, host_revision }` and `next_action: device("<name>").install()`.
 
-<Note>Planned. Every op declares an access level (`read`, `operate`, `full`), and `hello` reports `access: "full"` and `preset_ceiling: "full-access"`, but no route checks a call against them yet.</Note>
+A call above the host's [ceilings](/protocol/schema#host-ceilings), as its `hello` reported them, is refused the same way, before it's sent: `scope_denied` with `details.reason` `access_ceiling` or `preset_ceiling` and `details.device`.
 
 ## Worked example
 

@@ -136,12 +136,12 @@ The answer is the `hello` call's answer without `kind`.
 | `id` | number | yes | The id of the `hello` request. |
 | `result.link` | number | yes | The link version the host speaks, `1`. |
 | `result.ops` | string[] | yes | Every call that machine answers. |
-| `result.access` | string | yes | Always `"full"` today. |
-| `result.preset_ceiling` | string | yes | Always `"full-access"` today. |
+| `result.access` | string | yes | The host's access ceiling: `read`, `operate` or `full`. |
+| `result.preset_ceiling` | string | yes | The most permissive preset a thread there may run with: `read-only`, `accept-edits`, `auto` or `full-access`. |
 | `result.host_id` | string | no | The id the host keeps in `<state_dir>/host.json`. Absent from an older host that predates it. |
 | `result.skill_head` | string | no | The commit the host's omo-harness checkout is at. |
 
-<Note>Planned. `access` and `preset_ceiling` are reported, but no route checks a call against them yet.</Note>
+The caller keeps both in its record of the machine and refuses, before anything is sent, a call whose op needs more access than `access`, or a `thread_create` that names a preset above `preset_ceiling` (or names `extra_args` or `checks` while it is below `full-access`). The refusal is `scope_denied` with `details.reason` `access_ceiling` or `preset_ceiling` and `details.device`, and it changed nothing. The host checks every call again on arrival, so a caller whose record is out of date gets the same refusal from the host. [Schema](/protocol/schema#host-ceilings) describes the ceilings.
 
 ### call request
 
