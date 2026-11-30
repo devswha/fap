@@ -15,7 +15,7 @@ The wire is defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness
 
 | Frame | Fields | Meaning |
 |---|---|---|
-| `assistant` | `text` | Answer text, appended in order. It's stored in the event log as type `text`. |
+| `assistant` | `text` | Answer text, appended in order. The event log stores the pieces joined, as one `assistant` event. |
 | `thinking` | `text` | Reasoning the agent chose to show. |
 | `notice` | `text` | A status line for humans. |
 | `tool_start` | `id`, `name`, `input?` | A tool call began. |
@@ -34,6 +34,8 @@ A line on stdout that isn't JSON is ignored. stderr is kept and shown when the p
 
 The last frame of every turn is `turn_ended`. If a prompt was acked `queued`, the host still waits for that turn's own `turn_ended`.
 
+Frames carry no turn id. The host reads each one as part of the turn whose prompt it sent last, so write nothing after `turn_ended` until the next `prompt` arrives. A late frame joins the next turn, and a late `turn_ended` ends it.
+
 ## Agent frames
 
 ### assistant
@@ -47,7 +49,7 @@ The last frame of every turn is `turn_ended`. If a prompt was acked `queued`, th
 | `type` | string | yes | Always `assistant`. |
 | `text` | string | yes | A piece of answer text. The host appends each piece, in order, to the turn's answer. A missing `text` counts as an empty string. |
 
-The host records each piece as an event of type `text`. When `turn_ended` carries no `response`, the turn's answer is these texts joined in order.
+Inside the host each piece becomes a step of type `text`. The event log doesn't store the pieces one by one: it joins the text gathered until a tool starts or the turn ends and stores it as one event of kind `assistant`. When `turn_ended` carries no `response`, the turn's answer is these texts joined in order.
 
 ### thinking
 
@@ -336,7 +338,7 @@ The caller opens with 64 and tops the window up when 32 are left. A consumer tha
 ### end notification
 
 ```json
-{ "jsonrpc": "2.0", "method": "end", "params": { "sub": 3, "error": { "code": "device_unavailable", "message": "The link to build-box is closed.", "details": { "reason": "link_closed" } } } }
+{ "jsonrpc": "2.0", "method": "end", "params": { "sub": 3, "error": { "code": "not_found", "message": "No visible thread matches \"fix-date\".", "next_action": "Call thread_list and pass a row's thread value.", "details": { "reason": "no_thread", "visible": [] } } } }
 ```
 
 | Field | Type | Required | Meaning |
@@ -345,6 +347,8 @@ The caller opens with 64 and tops the window up when 32 are left. A consumer tha
 | `method` | string | yes | Always `end`. |
 | `params.sub` | number | yes | The subscription that ended. |
 | `params.error` | object | no | Present when it ended with a refusal. It holds `code`, `message`, and optionally `next_action` and `details`. |
+
+An `end` carries only what the host itself refused, such as `not_found`. The reasons `link_closed` and `cursor_unknown` in the table below never travel in a frame: the caller's side of the link makes them when the pipe is gone.
 
 ### cancel notification
 
@@ -358,7 +362,7 @@ The caller opens with 64 and tops the window up when 32 are left. A consumer tha
 | `method` | string | yes | Always `cancel`. |
 | `params.id` | number | yes | The call or subscription to drop. |
 
-Calling `return()` on an iterator sends `cancel` for that subscription only.
+Calling `return()` on an iterator sends `cancel` for that subscription only. The host stops sending its events and sends no `end` for it.
 
 <img className="block dark:hidden" src="/images/diagrams/events-3-light.svg" alt="Diagram: a subscription over a pipe, from hello to end" />
 <img className="hidden dark:block" src="/images/diagrams/events-3-dark.svg" alt="Diagram: a subscription over a pipe, from hello to end" />
@@ -436,7 +440,7 @@ The agent wire is version 1, and the constant `FAP_VERSION` holds it.
 
 | Where | Field | Value |
 |---|---|---|
-| Spec file | `fap` | Must be `1`. Any other value rejects the file with `fap: must be 1`. |
+| Spec file | `fap` | Must be `1`. Any other value rejects the file with the reason `FAP spec: fap: must be 1`. |
 | `hello` frame | `fap` | `1` |
 | Launch environment | `FAP_VERSION` | `1` |
 | Link `hello` request | `versions` | A non-empty list of positive integers, such as `[1]`. |
@@ -446,7 +450,7 @@ The host ignores an agent frame whose `type` it doesn't know. It also reads only
 
 The pipe route is strict. A line that reads as no frame, or carries a key none of the frames has, is no frame, and the host closes the pipe without dispatching it.
 
-Link versions are negotiated by `hello`. A host that offers only another version answers `unsupported` with reason `link_version`, and no call is sent.
+Link versions are settled by `hello`. The host answers the one version it speaks, and a caller that doesn't speak it refuses the call with `unsupported` and reason `link_version`. No call is sent.
 
 A host from before the pipe route has no `link serve`. The caller records `old_skill` and serves that machine on the per-call route for ten minutes.
 
