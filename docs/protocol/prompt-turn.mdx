@@ -79,7 +79,7 @@ The host starts the process with these environment variables.
 |---|---|
 | `FAP_VERSION` | The wire version, `1`. |
 | `FAP_THREAD` | The thread the process serves. |
-| `FAP_MODEL` | The model. FAP passes it on and checks nothing; unset means `default`. |
+| `FAP_MODEL` | The model. It's always set: the caller's model, else the spec's `default_model`, else `default`. FAP passes it on and checks nothing. |
 | `FAP_PRESET` | The permission preset. |
 | `FAP_REASONING` | The reasoning level. |
 | `FAP_SESSION` | The `id` of the last `session` frame, set when a session is resumed. |
@@ -93,7 +93,7 @@ A caller starts a turn with `thread_send`.
 await fap.thread_send({ thread: "fix-date", message: "Also add a regression test", delivery: "auto" })
 ```
 
-`delivery` is `auto`, `follow_up` (queue after the current turn) or `steer` (inject into the running turn, see [Steering](/protocol/steering)). If `expected_turn_id` isn't the running turn, the send is refused with `expected_turn_mismatch`.
+`delivery` is `auto`, `follow_up` (queue after the current turn) or `steer` (inject into the running turn, see [Steering](/protocol/steering)). `auto`, the default, starts a new turn on an idle thread and queues a follow-up behind a running turn. It never steers. If `expected_turn_id` isn't the running turn, the send is refused with `expected_turn_mismatch`.
 
 ### The request
 
@@ -143,7 +143,7 @@ A send on this machine answers with a receipt.
 | `kind` | string | yes | `ok`. A refusal is `error` instead (see [Errors](#errors)). |
 | `thread` | string | yes | The thread id. |
 | `turn_id` | string | yes | The turn this message became. |
-| `delivery` | `new_turn`, `steer`, `follow_up`, `uncertain` | yes | `follow_up` means queued behind a running turn. `uncertain` is a steer that may or may not have reached the turn. |
+| `delivery` | `new_turn`, `steer`, `follow_up`, `uncertain` | yes | `follow_up` means the message became a turn of its own, queued behind the running turn when there is one. A steer sent while no turn runs answers `follow_up` too. `uncertain` is a steer that may or may not have reached the turn. |
 | `result_path` | string | yes | The turn's `result.json`, written once when the turn ends. |
 | `events_path` | string | yes | The thread's `events.ndjson`. |
 | `watch_command` | string | yes | A command to arm as a monitor. It prints one line per event and exits at `idle`. |
@@ -176,7 +176,9 @@ A send to a thread on another machine answers a device receipt instead. Its two 
 | `remote_result_path` | string | yes | The turn's `result.json`, a file on that machine. |
 | `remote_events_path` | string | yes | The thread's events, a file on that machine. |
 | `watch_command` | string | yes | A command for the caller's machine. It follows the thread through the link, the connection that carries calls to another machine. |
-| `address` | string | yes | As in the local receipt. |
+| `address` | string | yes | As in the local receipt: `<device>/<whole-thread-id>`, with the device name you called. |
+
+One receipt differs today. The `prompt` receipt of a create on another machine carries that machine's own name in `address`, not the device name you used. Address the new thread as `<device>/<id>` from `made.device` and `made.thread.thread` instead.
 
 A steer can also answer `{ thread, delivery: "steer", status: "pending", receipt_path }` or `status: "failed"` with a `reason`. [Steering](/protocol/steering) covers those.
 
@@ -227,7 +229,7 @@ Never poll for the end of a turn. Run `watch_command` in the background and read
 |---|---|---|---|
 | `type` | string | yes | Always `ack`. |
 | `id` | string | yes | The `id` of the `prompt` it answers. The host ignores an `ack` with another id. |
-| `status` | `active`, `queued`, `rejected` | yes | `active` starts the turn now. `queued` means the agent accepted the prompt but starts it after the turn it's running. |
+| `status` | `active`, `queued`, `rejected` | yes | `active` starts the turn now. `queued` means the agent accepted the prompt but is still finishing work of its own. The host reads it exactly like `active`. |
 | `reason` | string | no | Why the prompt was rejected. Sent with `rejected`. |
 
 The host treats any status other than `active` or `queued` as a rejection. Without a `reason`, the rejection reads `ack status "<status>"`.
@@ -245,16 +247,19 @@ sequenceDiagram
   participant A as Agent
   H->>A: prompt { id: "p1", turn_id: "t0001", message }
   A-->>H: ack { id: "p1", status: "active" }
+  A-->>H: turn_ended (t0001)
   H->>A: prompt { id: "p2", turn_id: "t0002", message }
   A-->>H: ack { id: "p2", status: "queued" }
-  A-->>H: turn_ended (t0001)
+  Note over A: still finishing work of its own
   A-->>H: assistant, usage (t0002)
   A-->>H: turn_ended (t0002)
 ```
 
 </Accordion>
 
-The host still waits for the queued turn's own `turn_ended`.
+The reference host sends a prompt only after the turn before it has ended, so it never has two prompts open on one agent. An agent answers `queued` when it can't start at once, for example while it finishes background work. The host still waits for that turn's own `turn_ended`.
+
+Frames carry no turn id, so the host reads every frame as part of the newest prompt's turn. Whatever the agent writes after acking `p2`, a leftover line from `t0001` included, is recorded under `t0002`, and the first `turn_ended` after the ack ends `t0002`.
 
 ## Events while a turn runs
 
@@ -353,7 +358,9 @@ The last frame of every turn is `turn_ended`.
 
 When `response` is missing, the answer is the turn's `assistant` texts joined in order.
 
-A status the host doesn't know ends the turn as `error`, with the message `the agent ended the turn with status "<status>"`. A turn with no `turn_ended` at all is recorded the same way.
+A status the host doesn't know ends the turn as `error`, with the message `the agent ended the turn with status "<status>"`. A process that exits before it sends `turn_ended` also ends the turn as `error`. The response is then empty, and the message reads `the harness exited with code <n> before the turn settled`, followed by the process's stderr when it wrote any.
+
+An agent writes nothing more for a turn after its `turn_ended`, and nothing at all until the next `prompt`. A line that arrives late is taken as part of the next turn, and a second `turn_ended` ends that turn early with whatever it carries.
 
 ### Aborting a turn
 
@@ -439,7 +446,7 @@ The `thread` object is cut short here. [Thread setup](/protocol/thread-setup#thr
 | `turn.summary` | string | no | The `summary` the message was sent with. |
 | `turn.response` | string | no | The turn's answer, once it has ended. |
 | `turn.error` | string | no | What went wrong. |
-| `turn.structured_output`, `turn.structured_error` | any JSON, string | no | The result of a `json_schema`, or why the answer didn't satisfy it. |
+| `turn.structured_output`, `turn.structured_error` | any JSON, string | no | The JSON value read from the answer of a thread with a `json_schema`, or why no JSON value could be read. |
 | `turn.usage` | object | no | `{ input_tokens, output_tokens, thinking_tokens, cache_read_tokens, cache_write_tokens?, total_tokens }`. |
 | `turn.cost_usd` | number | no | The turn's cost, when the agent reports one. |
 | `turn.duration_seconds` | number | no | How long the turn ran. |
@@ -459,9 +466,13 @@ The paragraph is ordinary prompt text. It says which thread started the agent an
 
 ## Structured output
 
-When a caller passes `json_schema`, an agent with native structured output gets the schema directly. Otherwise the schema goes into the message, and the last JSON block of the answer is the result.
+When a caller passes `json_schema`, an agent with native structured output gets the schema directly. Otherwise the host appends it to the message, after the line `Answer with one JSON value that satisfies this schema, in a fenced json block at the end of your reply:`.
 
-An agent attached with a spec file always gets the second form, which its capabilities list as `structured_output: "prompted"`. The turn's `structured_output` or `structured_error` shows up in `thread_read`.
+The host then reads the result from the answer. It takes the last fenced `json` block, or the whole answer when there's no fenced block, and parses it as JSON. JSON that only sits inside prose isn't found, and an earlier block never stands in for a last one that doesn't parse.
+
+This prompted form is parsed, not validated. The host doesn't check the value against the schema, so `structured_output` can hold a value the schema forbids, and `structured_error` only says that no JSON value could be read. Validate the value yourself before you rely on it.
+
+An agent attached with a spec file always gets the prompted form, which its capabilities list as `structured_output: "prompted"`. The turn's `structured_output` or `structured_error` shows up in `thread_read`.
 
 ## Errors
 
@@ -512,7 +523,7 @@ FAP's version is `1`. It appears in three places.
 
 | Where | Field | Value |
 |---|---|---|
-| The spec file | `fap` | `1`. Any other value rejects the file with `fap: must be 1`, and it's listed under `rejected` in `harnesses()`. |
+| The spec file | `fap` | `1`. Any other value rejects the file with the reason `FAP spec: fap: must be 1`, and it's listed under `rejected` in `harnesses()`. |
 | The `hello` frame | `fap` | `1`. |
 | The launch environment | `FAP_VERSION` | `1`. |
 
