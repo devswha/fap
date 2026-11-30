@@ -3,32 +3,487 @@ title: "Events"
 description: "What an agent reports while it works"
 ---
 
-An agent reports progress with these frames. The host appends each one to the thread's event log with an increasing `seq`.
+An agent reports progress with frames on its stdout, one JSON object per line. The host folds them into the thread's event log, where each stored event gets an increasing `seq`.
+
+This page covers both ends of that stream. First comes what an agent writes, then what a caller reads back with `events()`, and last how events travel to another machine.
+
+The wire is defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts). The host folds frames into a turn in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts).
+
+## Overview
 
 | Frame | Fields | Meaning |
 |---|---|---|
-| `assistant` | `text` | answer text, appended in order; stored in the event log as type `text` |
-| `thinking` | `text` | reasoning the agent chose to show |
-| `notice` | `text` | a status line for humans |
-| `tool_start` | `id`, `name`, `input` | a tool call began |
-| `tool_end` | `id`, `output`, `failed` | it ended; a failed one counts in the turn's `failures` |
-| `usage` | `input_tokens`, `output_tokens`, `cache_read_tokens`, `thinking_tokens`, `cost_usd` | token and cost accounting |
-| `session` | `id`, `file` | where to resume this conversation next time |
-| `turn_ended` | `status`, `response?`, `error?` | the last frame of the turn |
+| `assistant` | `text` | Answer text, appended in order. It's stored in the event log as type `text`. |
+| `thinking` | `text` | Reasoning the agent chose to show. |
+| `notice` | `text` | A status line for humans. |
+| `tool_start` | `id`, `name`, `input?` | A tool call began. |
+| `tool_end` | `id`, `output?`, `failed?` | A tool call ended. A failed one counts in the turn's `failures`. |
+| `usage` | `input_tokens`, `output_tokens`, `cache_read_tokens`, `thinking_tokens`, `cost_usd?` | Token and cost accounting. |
+| `session` | `id`, `file?` | Where to resume this conversation next time. |
+| `turn_ended` | `status`, `response?`, `error?` | The last frame of the turn. |
+
+The agent sends these frames only while a turn runs. The host sends its own frames (`hello`, `prompt`, `steer`, `abort`), which [the FAP reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md) describes in section 5.
+
+## Rules of the stream
+
+stdout carries frames only, one JSON object per line. Write diagnostics to stderr.
+
+A line on stdout that isn't JSON is ignored. stderr is kept and shown when the process exits early.
+
+The last frame of every turn is `turn_ended`. If a prompt was acked `queued`, the host still waits for that turn's own `turn_ended`.
+
+## Agent frames
+
+### assistant
+
+```json
+{ "type": "assistant", "text": "The date parser now accepts ISO weeks." }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `assistant`. |
+| `text` | string | yes | A piece of answer text. The host appends each piece, in order, to the turn's answer. A missing `text` counts as an empty string. |
+
+The host records each piece as an event of type `text`. When `turn_ended` carries no `response`, the turn's answer is these texts joined in order.
+
+### thinking
+
+```json
+{ "type": "thinking", "text": "The test fails on week 53, so check the year boundary." }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `thinking`. |
+| `text` | string | yes | Reasoning the agent chose to show. It doesn't join the answer. |
+
+### notice
+
+```json
+{ "type": "notice", "text": "Running the test suite" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `notice`. |
+| `text` | string | yes | A status line for humans. It doesn't join the answer. |
+
+### tool_start
+
+```json
+{ "type": "tool_start", "id": "call-1", "name": "bash", "input": { "command": "bun test" } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `tool_start`. |
+| `id` | string | yes | The tool call's id. Its `tool_end` carries the same id. A missing id is stored as an empty string. |
+| `name` | string | yes | The tool's name. A missing name is stored as `tool`. |
+| `input` | | no | The tool's input, passed through as the agent sent it. |
+
+### tool_end
+
+```json
+{ "type": "tool_end", "id": "call-1", "output": "1 fail", "failed": true }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `tool_end`. |
+| `id` | string | yes | The id from the matching `tool_start`. A missing id is stored as an empty string. |
+| `output` | string | no | What the tool returned. A non-string value is dropped. |
+| `failed` | boolean | no | `true` when the call failed. Only `true` counts. A failed call counts in the turn's `failures`. |
+
+### usage
+
+```json
+{ "type": "usage", "input_tokens": 1200, "output_tokens": 340, "cache_read_tokens": 800, "thinking_tokens": 0, "cost_usd": 0.012 }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `usage`. |
+| `input_tokens` | number | no | Input tokens. A missing count is read as 0. |
+| `output_tokens` | number | no | Output tokens. A missing count is read as 0. |
+| `cache_read_tokens` | number | no | Tokens read from cache. Read as 0 when absent. |
+| `thinking_tokens` | number | no | Reasoning tokens. Read as 0 when absent. |
+| `cost_usd` | number | no | The turn's cost in US dollars. |
+
+The host adds the four counts into `total_tokens`. A later `usage` frame replaces an earlier one, so send the running totals.
+
+The agent's spec file has a `usage` field that says what these frames carry. It's `tokens` (the default), `tokens+cost` or `none`.
+
+### session
+
+```json
+{ "type": "session", "id": "conv-7f3a", "file": "/home/me/.my-agent/conv-7f3a.json" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `session`. |
+| `id` | string | yes | The conversation's id. A frame without one is ignored. |
+| `file` | string | no | A file the agent keeps the conversation in. |
+
+The next process for this thread gets `id` and `file` back as `FAP_SESSION` and `FAP_SESSION_FILE`. Storing the conversation under that id is the agent's job.
+
+An agent that never sends `session` starts fresh after each restart. It also gets the caller's context paragraph again at the front of the first message.
+
+### turn_ended
+
+```json
+{ "type": "turn_ended", "status": "success", "response": "The date parser now accepts ISO weeks." }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `turn_ended`. |
+| `status` | string | yes | `success`, `error` or `interrupted`. The host also accepts `canceled`. A missing status ends the turn as `error`. |
+| `response` | string | no | The turn's answer. When absent, the answer is the turn's `assistant` texts joined in order. |
+| `error` | string | no | Why the turn failed. |
+
+A `status` the host doesn't know ends the turn as `error`. If the frame has no `error` of its own, the turn's error reads `the agent ended the turn with status ...`, naming the status the agent sent.
+
+## How a turn flows
+
+<img className="block dark:hidden" src="/images/diagrams/events-light.svg" alt="events diagram" />
+<img className="hidden dark:block" src="/images/diagrams/events-dark.svg" alt="events diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant A as Agent
+    H->>A: hello (id, fap: 1)
+    A->>H: ready (id)
+    H->>A: prompt (id, turn_id, message)
+    A->>H: ack (id, status: active)
+    A->>H: session (id, file)
+    A->>H: thinking (text)
+    A->>H: tool_start (id, name, input)
+    A->>H: tool_end (id, output, failed)
+    A->>H: assistant (text)
+    A->>H: usage (input_tokens, output_tokens, cost_usd)
+    A->>H: turn_ended (status, response)
+```
+
+</Accordion>
+
+An `abort` from the host ends the turn with `turn_ended` status `interrupted`.
+
+<img className="block dark:hidden" src="/images/diagrams/events-2-light.svg" alt="events-2 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/events-2-dark.svg" alt="events-2 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant A as Agent
+    H->>A: prompt (id, turn_id, message)
+    A->>H: ack (id, status: active)
+    A->>H: assistant (text)
+    H->>A: abort
+    A->>H: turn_ended (status: interrupted)
+```
+
+</Accordion>
 
 ## Reading events
 
 ```js
-for await (const ev of fap.events({ thread: "fix-date", replay: true, until_idle: true })) {
-  console.log(ev.seq, ev.type)
+for await (const ev of harness.events({ thread: "fix-date", replay: true, until_idle: true })) {
+  console.log(ev.seq, ev.kind)
 }
 ```
 
-`replay` starts from the beginning, `from_seq` resumes after a known point, and `until_idle` ends the iterator at `idle`.
+`replay` starts from the thread's first event, `from_seq` starts at a known `seq`, and `until_idle` ends the iterator at `idle`.
+
+Without `replay`, `from_turn` or `from_seq`, a stream skips turns that had already ended.
+
+### The events request
+
+```json
+{ "thread": "fix-date", "replay": true, "until_idle": true, "from_turn": "t0002", "from_seq": 12, "all_scope": false }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | The thread's id, alias, name, an id prefix of 8 or more characters, or `<device>/<whole-id>`. |
+| `replay` | boolean | no | Start from the thread's first event. |
+| `until_idle` | boolean | no | End the iterator with `idle` once no runner holds the thread. |
+| `from_turn` | string | no | Start at this turn. |
+| `from_seq` | number | no | Start at this `seq`. |
+| `all_scope` | boolean | no | Reach threads of other workspaces. |
+| `signal` | AbortSignal | no | The consumer's own signal, not a call parameter. When it fires, the stream ends and a waiting `next()` resolves done. |
+
+### Stored events
+
+Each yielded event carries `seq`, `turn_id` and `at`, plus the fields of its kind.
+
+```json
+{ "kind": "turn_ended", "seq": 14, "turn_id": "t0002", "at": "2025-01-01T10:00:00Z", "status": "success", "response": "Done." }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | string | yes | One of the kinds below. |
+| `seq` | number | yes | The event's position in the thread's log. It increases with each event. |
+| `turn_id` | string | yes | The turn the event belongs to. |
+| `at` | | yes | When the event was stored. Its type isn't given here. |
+
+| Kind | Fields | Meaning |
+|---|---|---|
+| `turn_started` | `model` | A turn began on this model. |
+| `tool` | `name`, `content`, `failed?` | A tool call. `content` is the input at start and the output at end. |
+| `assistant` | `text` | The answer text gathered until a tool starts or the turn ends. |
+| `steered` | `steer_id` | A steer went into the running turn. |
+| `turn_ended` | `status`, `response`, `error?` | The turn is over. |
+| `idle` | none | Sent only with `until_idle`, once no runner holds the thread. |
+
+A stored `turn_ended` status is `success`, `error`, `canceled`, `interrupted` or `lost`. `lost` means the runner died and couldn't recover the turn.
+
+`thinking`, `usage` and `notice` events stay in `events.ndjson` and aren't yielded. Read the thread with `thread_read` for usage and the full response.
+
+### Approvals and questions
+
+A runner is the background process that runs a thread's turns, so it has no human to ask. Every approval or question a harness raises is answered by the thread's permission preset (`full-access`, `auto`, `accept-edits` or `read-only`) and logged as a `notice`, such as `declined command (read-only)`.
+
+### The cursor
+
+`subscribe()` follows a thread through its Link, the connection a caller uses to reach a machine, this one included. Its first value is a cursor.
+
+```json
+{ "kind": "cursor", "seq": 13 }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | string | yes | Always `cursor`. |
+| `seq` | number | yes | The `seq` the following events start after. |
+
+A caller that loses the stream can resume with `from_seq: seq + 1` and miss nothing. `cli.ts events <thread> --cursor` prints the same cursor first.
+
+## Events over a pipe
+
+On another machine, a subscription rides the pipe route as JSON-RPC 2.0, one object per line. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts), and [the Link reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md) covers the whole route.
+
+### subscribe request
+
+```json
+{ "jsonrpc": "2.0", "id": 3, "method": "subscribe", "params": { "thread": "fix-date", "from_seq": 5, "replay": false, "until_idle": true, "selector": "bare" } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `jsonrpc` | string | yes | Always `2.0`. |
+| `id` | number | yes | A positive integer, higher than every earlier id on this pipe. The subscription is known by it. |
+| `method` | string | yes | Always `subscribe`. |
+| `params.thread` | string | yes | The thread, non-empty. |
+| `params.from_seq` | number | no | A whole number, zero or more. |
+| `params.from_turn` | string | no | The turn to start at. |
+| `params.replay` | boolean | no | Start from the first event. |
+| `params.until_idle` | boolean | no | End at `idle`. |
+| `params.all_scope` | boolean | no | Reach other workspaces' threads. |
+| `params.selector` | string | no | `exact` or `bare`. It says whether the thread is named by its whole id. |
+
+### subscribe reply
+
+```json
+{ "jsonrpc": "2.0", "id": 3, "result": { "sub": 3 } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `jsonrpc` | string | yes | Always `2.0`. |
+| `id` | number | yes | The request's id. |
+| `result.sub` | number | yes | The subscription, which is the request's own id. |
+
+### credit notification
+
+```json
+{ "jsonrpc": "2.0", "method": "credit", "params": { "sub": 3, "n": 32 } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `jsonrpc` | string | yes | Always `2.0`. |
+| `method` | string | yes | Always `credit`. |
+| `params.sub` | number | yes | The subscription. |
+| `params.n` | number | yes | How many more events the host may send. A positive integer. |
+
+The caller opens with 64 and tops the window up when 32 are left. A consumer that stops reading holds back its own subscription and no other.
+
+### event notification
+
+```json
+{ "jsonrpc": "2.0", "method": "event", "params": { "sub": 3, "event": { "kind": "cursor", "seq": 4 } } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `jsonrpc` | string | yes | Always `2.0`. |
+| `method` | string | yes | Always `event`. |
+| `params.sub` | number | yes | The subscription. |
+| `params.event` | object | yes | A cursor first, then stored events. |
+
+### end notification
+
+```json
+{ "jsonrpc": "2.0", "method": "end", "params": { "sub": 3, "error": { "code": "device_unavailable", "message": "The link to build-box is closed.", "details": { "reason": "link_closed" } } } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `jsonrpc` | string | yes | Always `2.0`. |
+| `method` | string | yes | Always `end`. |
+| `params.sub` | number | yes | The subscription that ended. |
+| `params.error` | object | no | Present when it ended with a refusal. It holds `code`, `message`, and optionally `next_action` and `details`. |
+
+### cancel notification
+
+```json
+{ "jsonrpc": "2.0", "method": "cancel", "params": { "id": 3 } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `jsonrpc` | string | yes | Always `2.0`. |
+| `method` | string | yes | Always `cancel`. |
+| `params.id` | number | yes | The call or subscription to drop. |
+
+Calling `return()` on an iterator sends `cancel` for that subscription only.
+
+<img className="block dark:hidden" src="/images/diagrams/events-3-light.svg" alt="events-3 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/events-3-dark.svg" alt="events-3 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant H as Host (link serve)
+    C->>H: hello (versions: [1])
+    H->>C: result (link: 1, ops, host_id)
+    C->>H: subscribe (id 3, thread, until_idle)
+    H->>C: result (sub: 3)
+    C->>H: credit (sub 3, n 64)
+    H->>C: event (cursor, seq)
+    H->>C: event (turn_started)
+    H->>C: event (assistant)
+    H->>C: event (turn_ended)
+    H->>C: event (idle)
+    H->>C: end (sub 3)
+```
+
+</Accordion>
+
+### When the pipe drops
+
+A subscription whose pipe dies is opened again from the `seq` after the last value handed over. No value comes twice and none is skipped.
+
+The first redial goes at once. If the subscription is lost again with no new value in between, each next redial waits twice as long, starting at one second. The loss after five redials in a row ends it with `device_unavailable`.
+
+<img className="block dark:hidden" src="/images/diagrams/events-4-light.svg" alt="events-4 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/events-4-dark.svg" alt="events-4 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant H1 as Old pipe
+    participant H2 as Fresh pipe
+    C->>H1: subscribe (thread)
+    H1->>C: event (cursor, seq 3)
+    H1->>C: event (seq 4)
+    H1--xC: pipe ends
+    C->>H2: subscribe (thread, from_seq 5)
+    H2->>C: event (cursor)
+    H2->>C: event (seq 5)
+```
+
+</Accordion>
+
+A pipe that died before the first cursor came back ends with `cursor_unknown` when the caller gave no `from_seq`, `from_turn` or `replay`.
+
+## Errors
+
+`events()` throws the refusal when the thread can't be found or followed. Every refusal has a `code` and a `message`, and may carry `next_action` and `details`.
+
+| Code | When | Why | What to do |
+|---|---|---|---|
+| `not_found` | The `thread` value matched nothing. | No thread in scope has that id, name or alias. A qualified name, alias or prefix also gets this, with `not_a_whole_id`. | Check the value and the state folder. Use the whole id after `<device>/`. |
+| `ambiguous_target` | The value matched several threads. | A prefix or name fits more than one. | Pass a longer prefix or the whole id. |
+| `scope_denied` | The thread belongs to another workspace. | A client sees its own workspace's threads by default. | Pass `all_scope: true`. |
+| `unsupported` | The thread can't be streamed. | An `omo` thread of your thread tools has no event log here. | Arm its `monitor: { type: "rpc", target }` instead. |
+| `device_unavailable` with reason `cursor_unknown` | A device subscription's pipe was lost before its start came back. | No `from_seq`, `from_turn` or `replay` was given, so the start is unknown. | Subscribe again with `from_seq`, `from_turn` or `replay`. |
+| `device_unavailable` with reason `link_closed` | The link was closed before the subscription began, or another link ended its pipe. | Nothing more is sent on a closed link. | Subscribe from the last `seq` through an open link. |
+| `device_unavailable` with reason `hello_failed` | The far end didn't answer `hello`. | The pipe didn't start or its process ended. | Check the machine with `devices()`, then `device(name).install()`. |
+| `unsupported` with reason `link_version` | The far end speaks another link version. | No common version. Nothing was sent. | Update the skill on both machines. |
+
+The full code list lives in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts). Act on `next_action`, since it names the call that fixes the problem.
+
+## Versioning and compatibility
+
+The agent wire is version 1, and the constant `FAP_VERSION` holds it.
+
+| Where | Field | Value |
+|---|---|---|
+| Spec file | `fap` | Must be `1`. Any other value rejects the file with `fap: must be 1`. |
+| `hello` frame | `fap` | `1` |
+| Launch environment | `FAP_VERSION` | `1` |
+| Link `hello` request | `versions` | A non-empty list of positive integers, such as `[1]`. |
+| Link `hello` answer | `link` | `1` |
+
+The host ignores an agent frame whose `type` it doesn't know. It also reads only the fields listed above, so extra fields on a known agent frame are left alone, and a line that isn't JSON is ignored.
+
+The pipe route is strict. A line that reads as no frame, or carries a key none of the frames has, is no frame, and the host closes the pipe without dispatching it.
+
+Link versions are negotiated by `hello`. A host that offers only another version answers `unsupported` with reason `link_version`, and no call is sent.
+
+A skill from before the pipe route has no `link serve`. The caller records `old_skill` and serves that machine on the per-call route for ten minutes.
+
+## Worked example
+
+This trace follows one turn through the host's reducer in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts). A complete agent that writes frames like these is [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts).
+
+The agent writes these lines on stdout:
+
+```json
+{ "type": "session", "id": "conv-1", "file": "/tmp/conv-1.json" }
+{ "type": "tool_start", "id": "c1", "name": "bash", "input": { "command": "bun test" } }
+{ "type": "tool_end", "id": "c1", "output": "1 fail", "failed": true }
+{ "type": "assistant", "text": "One test " }
+{ "type": "assistant", "text": "still fails." }
+{ "type": "usage", "input_tokens": 100, "output_tokens": 20 }
+{ "type": "turn_ended", "status": "success" }
+```
+
+The reducer turns them into these events, in order:
+
+```json
+{ "type": "tool_start", "id": "c1", "name": "bash", "input": { "command": "bun test" } }
+{ "type": "tool_end", "id": "c1", "output": "1 fail", "failed": true }
+{ "type": "text", "text": "One test " }
+{ "type": "text", "text": "still fails." }
+{ "type": "usage", "usage": { "input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 0, "thinking_tokens": 0, "total_tokens": 120 } }
+```
+
+`session` and `turn_ended` produce no event. They update the turn's state, and the next process gets `FAP_SESSION=conv-1`.
+
+The host's `outcomeOf` function then builds the turn's outcome. Since `turn_ended` has no `response`, the answer is the joined text.
+
+```json
+{ "status": "success", "response": "One test still fails.", "harness_status": "success", "usage": { "input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 0, "thinking_tokens": 0, "total_tokens": 120 } }
+```
+
+The failed `tool_end` counts toward the turn's `failures`. Check it with `thread_read` before trusting the answer.
 
 ## Content
 
-Today every event carries plain text or JSON. Images, audio, resource links and embedded files are not part of v1.
+Today every event carries plain text or JSON. Images, audio, resource links and embedded files aren't part of v1.
 
-<Note>**Planned.** An event vocabulary modeled on ACP v2: entities keyed by type and id, upserts where a missing field stays as it was and null deletes, and chunks that append. Requests (permission, question, sign-in) and hooks become events with an answer call. Agents declare a capability profile: text-only, structured or acp. A screen-scraping bridge must not invent entities it didn't see.</Note>
-
+<Note>Planned. An event vocabulary modeled on ACP v2: entities keyed by type and id, upserts where a missing field stays as it was and null deletes, and chunks that append. Requests (permission, question, sign-in) and hooks become events with an answer call. Agents declare a capability profile: text-only, structured or acp. A screen-scraping bridge must not invent entities it didn't see.</Note>

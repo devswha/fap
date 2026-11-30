@@ -3,6 +3,144 @@ title: "Thread setup"
 description: "Creating, naming and closing threads"
 ---
 
+This page covers the start and end of a thread's life. It shows how to find which agents can run, then create, name, address and close a thread.
+
+Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { ... } }`. Nothing throws, so you check `kind` before you read the rest.
+
+## Discovering agents and models
+
+`harnesses()` lists what this machine can run. Each row says whether it's `available`, plus its `binary`, `version` and `capabilities`.
+
+Files that failed to load appear under `rejected` with a reason. `models({ harness })` lists one agent's models.
+
+### harnesses request
+
+```json
+{ "account": true }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `account` | boolean | no | Adds each row's sign-in state. |
+
+### harnesses response
+
+```json
+{
+  "kind": "ok",
+  "device": "local",
+  "harnesses": [
+    {
+      "id": "my-agent",
+      "label": "My agent",
+      "origin": "external",
+      "capabilities": { "steer": true, "resume": true, "usage": "tokens" },
+      "default_model": "default",
+      "binary": "/usr/local/bin/my-agent",
+      "version": "1.2.0",
+      "available": true,
+      "route": "local",
+      "surfaces": [
+        { "id": "fap", "label": "My agent", "available": true, "capabilities": {} }
+      ]
+    }
+  ],
+  "rejected": [
+    { "path": "/home/me/.config/omo-harness/drivers/broken.json", "reason": "fap: must be 1" }
+  ]
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | `"ok"` | yes | The call succeeded. |
+| `device` | string | yes | The machine that answered. |
+| `harnesses` | list of objects | yes | One row per agent. |
+| `harnesses[].id` | string | yes | The id you pass as `harness` to `thread_create`. |
+| `harnesses[].label` | string | yes | A human name. |
+| `harnesses[].origin` | `builtin` or `external` | yes | Built into the skill, or loaded from a spec or driver file. |
+| `harnesses[].capabilities` | object | yes | What the first available surface offers, such as `steer`, `resume`, `fork`, `structured_output`, `usage`, `presets`, `reasoning`, `models`. |
+| `harnesses[].default_model` | string | no | The model used when you don't name one. |
+| `harnesses[].binary` | string | yes | The agent's own binary, never the interpreter or bridge. |
+| `harnesses[].version` | | yes | The agent's `--version` output, or none when it can't answer. |
+| `harnesses[].available` | boolean | yes | Whether a thread can run here now. |
+| `harnesses[].route` | `local`, `reach` or `relay` | yes | How the agent is reached. |
+| `harnesses[].surfaces` | list of objects | yes | Ways of running it, in the order a create tries them: `{ id, label, available, reason?, next_action?, capabilities, binary?, version? }`. |
+| `harnesses[].account` | object | no | With `account: true`, `{ signed_in, kind?, detail? }`. Absent when it can't tell. |
+| `rejected` | list of objects | yes | Driver files that failed to load, each `{ path, reason }`. |
+| `reach_error` | string | no | Why another machine's list couldn't be read. |
+| `relay_error` | string | no | Why the relay's list couldn't be read. |
+
+### models request and response
+
+```json
+{ "harness": "claude", "refresh": false }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `harness` | string | yes | A harness id, as `harnesses` lists them. |
+| `refresh` | boolean | no | Asks the harness again, past the cache. |
+
+```json
+{
+  "kind": "ok",
+  "harness": "claude",
+  "default": "default",
+  "models": [{ "id": "default", "label": "Default" }]
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | `"ok"` | yes | The call succeeded. |
+| `harness` | string | yes | The harness you asked about. |
+| `default` | string | no | The model a thread gets without `model`. |
+| `models` | list of objects | yes | Each `{ id, label }`, read from the first usable surface that can list models. |
+
+A harness that can't list models answers `unsupported` with reason `models_unlisted`, and then takes any name.
+
+<img className="block dark:hidden" src="/images/diagrams/thread-setup-light.svg" alt="thread-setup diagram" />
+<img className="hidden dark:block" src="/images/diagrams/thread-setup-dark.svg" alt="thread-setup diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant Host as Host (omo-harness)
+  Caller->>Host: harnesses({ account? })
+  Host-->>Caller: { kind: "ok", device, harnesses, rejected }
+  Caller->>Host: models({ harness })
+  Host-->>Caller: { kind: "ok", harness, default?, models }
+```
+
+</Accordion>
+
+### Where harnesses come from
+
+An agent is a spec file `<id>.json` in `~/.config/omo-harness/drivers/`, or in a folder named by `OMO_HARNESS_DRIVERS`. The spec type and its checks live in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
+
+```json
+{ "fap": 1, "id": "my-agent", "label": "My agent", "wire": "fap",
+  "command": ["my-agent", "--fap"], "steer": true, "resume": true, "usage": "tokens" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `fap` | number, `1` | yes | The FAP version the spec is written for. |
+| `id` | string | yes | 2 to 32 of `a-z 0-9 -`, starting with a letter. |
+| `label` | string | yes | A human name. |
+| `wire` | `fap` or `terminal` | yes | The agent speaks FAP itself, or runs in a terminal behind the bundled bridge. |
+| `command` | list of strings | yes | The agent's argv. A bare first word is looked up on `PATH`. |
+| `default_model` | string | no | The model used when the caller names none. |
+| `steer` | boolean | no | The agent answers `steer` frames. Always false over a terminal. |
+| `resume` | boolean | no | The agent resumes the session `FAP_SESSION` names. |
+| `usage` | `tokens`, `tokens+cost` or `none` | no | What the agent's `usage` frames carry. Defaults to `tokens`. |
+| `env` | object of strings | no | Extra environment for the agent. |
+
+A file that fails these checks appears under `rejected`, and its reason names the field at fault.
+
 ## Creating a thread
 
 ```js
@@ -20,16 +158,462 @@ const made = await fap.thread_create({
 
 Without `prompt` the thread waits for its first `thread_send`. With one, the first turn starts at once and the answer carries a receipt (see [Receipts](/protocol/receipts)).
 
-Useful fields beyond the basics: `fork_from` starts from another thread's conversation, `json_schema` asks for structured output, `add_dirs` and `skills` widen what the agent can see, and `idempotency_key` makes a retried create answer the first result instead of starting a second thread. The full list is in the [schema](/protocol/schema#thread_create).
+A few fields go beyond the basics. `fork_from` starts from a copy of another thread's conversation, and `json_schema` asks for structured output.
 
-## Discovering agents and models
+`add_dirs` and `skills` widen what the agent can see. `idempotency_key` makes a retried create answer the first result instead of starting a second thread.
 
-`harnesses()` lists what this machine can run, with `available`, `binary`, `version` and `capabilities`. Files that failed to load appear under `rejected` with a reason. `models({ harness })` lists one agent's models.
+### thread_create request
+
+```json
+{
+  "harness": "claude",
+  "prompt": "Fix the failing test in src/date.ts",
+  "name": "fix-date",
+  "cwd": "/work/repo",
+  "model": "default",
+  "reasoning": "medium",
+  "permission_preset": "accept-edits",
+  "idempotency_key": "fix-date-1"
+}
+```
+
+The schema has no required field, but a create without `harness` answers `invalid_arguments` with the harness ids it takes. Unknown parameters are refused too.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `harness` | string | yes, in practice | A harness id, as `harnesses` lists them. |
+| `prompt` | string | no | First message. Without it the thread waits. |
+| `name` | string | no | Unique among live threads. Defaults to `<harness>-<last 8 of id>`. |
+| `alias` | string | no | A second name, unique among live threads. |
+| `cwd` | string | no | A folder on that machine. Relative paths resolve against the workspace, which is also the default. |
+| `model` | string | no | A model id, as `models` lists them. Defaults to the driver's default. |
+| `reasoning` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | no | One the harness lists. Defaults to the harness's. |
+| `permission_preset` | `full-access`, `auto`, `accept-edits`, `read-only` | no | One the harness lists. Defaults to `full-access`. |
+| `idempotency_key` | string | no | A repeat with this key answers the first create. |
+| `fork_from` | string | no | A thread of the same harness whose conversation the new one continues a copy of. |
+| `surface` | string | no | A surface id. Defaults to the first usable one, and it never changes afterwards. |
+| `skills` | list of strings | no | Skills the first turn activates. Needs `prompt`. |
+| `add_dirs` | list of strings | no | Extra folders, resolved against `cwd`. |
+| `extra_args` | list of strings | no | Appended to the harness argv. |
+| `handover` | `all`, `none` or object | no | The skills handed over. The object is `{ include, exclude, roots }`. Defaults to `all`. |
+| `memory` | `auto` or object | no | The memory folders named. The object is `{ dirs }`. Defaults to `auto`. |
+| `parent` | `auto`, `none` or object | no | The session the child reads. The object is `{ thread, session_file?, origin? }`. Defaults to `auto`. |
+| `origin` | object | no | Who creates the thread, recorded once in `thread.json`. |
+| `json_schema` | object | no | What each turn's final answer must satisfy. |
+| `writes` | list of strings | no | PR refs, branches or files no other live thread may write. |
+| `checks` | list of objects | no | Commands the runner runs after every turn: `{ id, command, cwd?, inputs?, artifacts?, timeout_ms? }`. |
+
+There's no `device` field. To create on another machine, call `device(name).thread_create`.
+
+### thread_create response
+
+A local create answers like this.
+
+```json
+{
+  "kind": "ok",
+  "thread": {
+    "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6",
+    "name": "fix-date",
+    "harness": "claude",
+    "status": "running",
+    "cwd": "/work/repo",
+    "model": "default",
+    "reasoning": "medium",
+    "permission_preset": "accept-edits"
+  },
+  "prompt": {
+    "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6",
+    "turn_id": "t0001",
+    "delivery": "new_turn",
+    "result_path": "<state_dir>/threads/01a227d1-.../turns/t0001/result.json",
+    "events_path": "<state_dir>/threads/01a227d1-.../events.ndjson",
+    "watch_command": "OMO_HARNESS_STATE='<state dir>' bun '<skill>/scripts/cli.ts' watch 01a227d1-... --from t0001"
+  }
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | `"ok"` | yes | The call succeeded. |
+| `warning` | string | no | Something went wrong after the answer, such as a local receipt cache that wasn't updated. |
+| `thread` | object | yes | The thread view, below. |
+| `prompt` | object | no | The first turn's receipt, present when you passed `prompt`. |
+| `skipped` | list | no | Skill folders left out, with a reason. |
+
+A create on another machine adds `device`, `pointer` and `idempotency_key` (generated when you omit it), and its `prompt` receipt holds `remote_result_path` and `remote_events_path` instead of the local paths. An `omo` thread rides the account relay. When you create one on a client connected with `connect({ tools })`, which passes in an omo session's thread tools, the create answers `transport: "tools"`, `device`, `pointer`, `idempotency_key`, `thread`, `monitor: { type: "rpc", target }` and `prompt?`.
+
+The thread view carries these fields.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | The thread's whole id. |
+| `name` | string | yes | Its name. |
+| `alias` | string | no | Its second name. |
+| `harness` | string | yes | The harness id. |
+| `surface` | string | no | The surface it runs on. Absent on threads created before surfaces. |
+| `status` | `running`, `idle` or `archived` | yes | Where the thread stands. |
+| `cwd` | string | yes | Its working folder. |
+| `model` | string | yes | Its model. |
+| `reasoning` | string | no | Its reasoning level. |
+| `permission_preset` | string | yes | Its preset. |
+| `parent_thread` | | no | The parent it was started from. |
+| `origin` | | no | Who created it. |
+| `handed_skills` | | yes | The skills handed over. |
+| `memory_dirs` | | yes | The memory folders named. |
+| `session_id` | | no | The harness's session id. |
+| `turns` | | yes | Its turns. |
+| `queued` | | yes | Messages waiting behind the running turn. |
+| `last_turn` | | no | The newest turn. |
+| `created_at` | | yes | When it was created. |
+| `updated_at` | | yes | When it last changed. |
+
+### What happens on the agent wire
+
+With a `prompt`, the runner starts the agent process for the first turn. The agent gets `hello` before every other frame, then the prompt. Each frame is one JSON object per line on the agent's stdin and stdout.
+
+```json
+{ "type": "hello", "id": "h1", "fap": 1 }
+```
+
+```json
+{ "type": "ready", "id": "h1" }
+```
+
+```json
+{ "type": "prompt", "id": "p1", "turn_id": "t0001", "message": "Fix the failing test in src/date.ts" }
+```
+
+```json
+{ "type": "ack", "id": "p1", "status": "active" }
+```
+
+| Frame | Field | Type | Required | Meaning |
+|---|---|---|---|---|
+| `hello` | `type` | `"hello"` | yes | Host to agent, before every other frame. |
+| `hello` | `id` | string | yes | Echoed back in `ready`. |
+| `hello` | `fap` | number, `1` | yes | The wire version. |
+| `ready` | `type` | `"ready"` | yes | Agent to host, once it can take a prompt. |
+| `ready` | `id` | string | yes | The `hello`'s `id`. |
+| `prompt` | `type` | `"prompt"` | yes | Host to agent, starts a turn. |
+| `prompt` | `id` | string | yes | Echoed back in `ack`. |
+| `prompt` | `turn_id` | string | yes | The turn, such as `t0001`. |
+| `prompt` | `message` | string | yes | The caller's text. The first message of a conversation carries a context paragraph in front of it. |
+| `ack` | `type` | `"ack"` | yes | Agent to host. |
+| `ack` | `id` | string | yes | The `prompt`'s `id`. |
+| `ack` | `status` | `active`, `queued` or `rejected` | yes | Started, accepted to start after the running turn, or refused. |
+| `ack` | `reason` | string | no | Why a prompt was rejected. |
+
+The launch environment tells the agent what the turn runs with: `FAP_VERSION`, `FAP_THREAD`, `FAP_MODEL`, `FAP_PRESET`, `FAP_REASONING`, and for a resumed session `FAP_SESSION` and `FAP_SESSION_FILE`. FAP doesn't check the model. It passes it on as `FAP_MODEL`.
+
+The turn's frames after the ack, ending with `turn_ended`, are covered in [Receipts](/protocol/receipts) and the [schema](/protocol/schema).
+
+<img className="block dark:hidden" src="/images/diagrams/thread-setup-2-light.svg" alt="thread-setup-2 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/thread-setup-2-dark.svg" alt="thread-setup-2 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant Host as Host (omo-harness)
+  participant Runner
+  participant Agent
+  Caller->>Host: thread_create({ harness, prompt, name, ... })
+  Host->>Host: check params, harness, model, preset, idempotency_key
+  Host->>Runner: queue turn t0001
+  Host-->>Caller: { kind: "ok", thread, prompt: receipt }
+  Runner->>Agent: start command with FAP_* env
+  Runner->>Agent: { type: "hello", id, fap: 1 }
+  Agent-->>Runner: { type: "ready", id }
+  Runner->>Agent: { type: "prompt", id, turn_id, message }
+  Agent-->>Runner: { type: "ack", id, status: "active" }
+  Agent-->>Runner: ... turn frames ...
+  Agent-->>Runner: { type: "turn_ended", status }
+```
+
+</Accordion>
+
+Without a `prompt`, the create answers with the thread view only, and no agent process starts until the first `thread_send`.
+
+For a `wire: "terminal"` agent the bridge checks the terminal when a runner starts, not at `thread_create`. So such a refusal never fails the create. The thread exists, and its turn ends `error` with the reason in `turn.error`.
+
+### Retrying a create
+
+A create repeated with the same `idempotency_key` and the same arguments answers the first thread. With other arguments it's `idempotency_conflict`.
+
+A create to another machine that was sent and never answered comes back as `device_unavailable` with `details.reason: "delivery_unknown"` and `details.prior_effect: true`. The SDK won't send it again. Its `next_action` tells you to check `thread_list` on that device and recover the receipt for your key, and a missing thread there doesn't prove the create failed.
+
+<img className="block dark:hidden" src="/images/diagrams/thread-setup-3-light.svg" alt="thread-setup-3 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/thread-setup-3-dark.svg" alt="thread-setup-3 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant Host
+  Caller->>Host: thread_create({ ..., idempotency_key: "fix-date-1" })
+  Host--xCaller: answer lost
+  Caller->>Host: thread_list on that device
+  Host-->>Caller: threads, maybe including the new one
+  Caller->>Host: thread_create({ same args, idempotency_key: "fix-date-1" })
+  Host-->>Caller: the first create's answer
+```
+
+</Accordion>
 
 ## Naming and addressing
 
-A thread without a `name` is called `<agent>-<last 8 of id>`. Rename with `thread_rename`. A bare selector accepts a unique prefix or name; `<device>/<thread>` requires the whole id.
+A thread without a `name` is called `<harness>-<last 8 of id>`, and you can rename it with `thread_rename`.
+
+
+
+On this machine a `thread` value can be the id, the alias, the name, or 8 or more leading characters of the id. A `<device>/` address with a name, alias or prefix answers `not_found` with reason `not_a_whole_id`, before the machine is contacted.
+
+By default you see only your workspace's threads. Pass `all_scope: true` to reach others.
+
+### thread_rename request and response
+
+```json
+{ "thread": "fix-date", "name": "fix-date-utc", "alias": "date", "idempotency_key": "rename-1" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | Id, name, alias, or `<device>/<whole id>`. |
+| `all_scope` | boolean | no | Reach every workspace's threads. |
+| `idempotency_key` | string | no | A repeat with this key answers the first. |
+| `name` | string | no | Unique among live threads. |
+| `alias` | string | no | A second name, unique among live threads. |
+
+```json
+{ "kind": "ok", "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | `"ok"` | yes | The call succeeded. |
+| `thread` | | yes | The renamed thread. |
+
+<img className="block dark:hidden" src="/images/diagrams/thread-setup-4-light.svg" alt="thread-setup-4 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/thread-setup-4-dark.svg" alt="thread-setup-4 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant Host
+  Caller->>Host: thread_rename({ thread, name?, alias? })
+  alt name or alias held by a live thread
+    Host-->>Caller: { kind: "error", error: { code: "name_conflict" or "alias_taken" } }
+  else free
+    Host-->>Caller: { kind: "ok", thread }
+  end
+```
+
+</Accordion>
 
 ## Closing
 
-`thread_close({ thread })` stops the agent process and leaves no child behind. `graceful` lets a running turn finish first, and `force` doesn't wait.
+`thread_close({ thread })` stops the agent process and leaves no child behind.
+
+`graceful` lets a running turn finish first. `force` stops the running turn and drops queued ones.
+
+Closing removes the handover folder and context text and keeps the transcript. A `wire: "terminal"` thread's terminal ends too.
+
+### thread_close request
+
+```json
+{ "thread": "fix-date", "graceful": true, "wait_ms": 30000 }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | Id, name, alias, or `<device>/<whole id>`. |
+| `all_scope` | boolean | no | Reach every workspace's threads. |
+| `force` | boolean | no | Stop the running turn and drop queued ones. |
+| `graceful` | boolean | no | Wait for the running turn to end first. |
+| `wait_ms` | number | no | How long `graceful` waits. Defaults to 30000, at most 600000. |
+
+### thread_close response
+
+```json
+{ "kind": "ok", "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6", "closed": true, "reason": "closed" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | `"ok"` | yes | The call succeeded. |
+| `thread` | | yes | The thread. |
+| `closed` | boolean | yes | Whether it's closed now. |
+| `reason` | `closed`, `already_closed` or `turn_running` | yes | What happened. `turn_running` means a turn was still running and you didn't force it. |
+| `canceled_turns` | | no | Turns dropped by `force`. |
+
+On the agent wire, an agent process is stopped by closing its stdin. A running turn that's stopped gets `{ "type": "abort" }`, which the agent answers by ending the turn with `turn_ended` status `interrupted`.
+
+<img className="block dark:hidden" src="/images/diagrams/thread-setup-5-light.svg" alt="thread-setup-5 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/thread-setup-5-dark.svg" alt="thread-setup-5 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant Host
+  participant Runner
+  participant Agent
+  Caller->>Host: thread_close({ thread, graceful | force })
+  alt no turn running
+    Host->>Runner: stop
+    Runner->>Agent: close stdin
+    Host-->>Caller: { closed: true, reason: "closed" }
+  else graceful
+    Host->>Host: wait up to wait_ms for turn_ended
+    Runner->>Agent: close stdin
+    Host-->>Caller: { closed, reason }
+  else force
+    Runner->>Agent: { type: "abort" }
+    Agent-->>Runner: { type: "turn_ended", status: "interrupted" }
+    Runner->>Agent: close stdin
+    Host-->>Caller: { closed: true, reason: "closed", canceled_turns }
+  end
+```
+
+</Accordion>
+
+## Errors
+
+Every refusal has the same shape.
+
+```json
+{
+  "kind": "error",
+  "error": {
+    "code": "model_not_found",
+    "message": "...",
+    "next_action": "...",
+    "details": {}
+  }
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | `"error"` | yes | The call was refused. |
+| `error.code` | string | yes | One of the codes below. |
+| `error.message` | string | yes | What went wrong, for a person. |
+| `error.next_action` | string | no | The call that fixes the problem. Act on it. |
+| `error.details` | object | no | Extra facts, such as `reason`, `supported` or `link`. |
+
+The codes are defined in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts).
+
+| Code | When | Why | What to do |
+|---|---|---|---|
+| `invalid_arguments` | Any call on this page | A parameter is missing, mistyped or unknown, `harness` is missing, an empty `writes` entry, a bad `checks` entry, or a `json_schema` a strict surface can't take | Fix the parameter. For a schema, read `details.path` and `details.needs` |
+| `not_found` | rename, close | The `thread` value matched nothing, or a qualified address wasn't a whole id | Check the value, or use the whole id with `<device>/` |
+| `ambiguous_target` | rename, close | The value matched several threads | Use more of the id, or the whole id |
+| `scope_denied` | rename, close | The thread belongs to another workspace | Pass `all_scope: true` |
+| `alias_taken` | create, rename | A live thread already holds that alias | Pick another alias |
+| `name_conflict` | create, rename | A live thread already holds that name | Pick another name |
+| `model_not_found` | create | No model matched `model` | Call `models({ harness })` and pick one |
+| `model_ambiguous` | create | Several models matched `model` | Use a full model id |
+| `thinking_level_unsupported` | create | Model resolution failed | Pick a model and level the harness lists |
+| `message_too_large` | create with `prompt` | The prompt is over 32768 bytes | Put the text in a file and name the file |
+| `idempotency_conflict` | create | The key was used before with other arguments | Reuse the original arguments, or use a new key |
+| `unsupported` | create, models | The harness lacks the preset, level, fork or a model list, no surface can run, or a `writes`/`checks` create through thread tools | Read `details.supported` or `details.surfaces` and adjust |
+| `closed` | rename, close | The thread is closing or archived | Create a new thread if you still need one |
+| `harness_unavailable` | create, models | The harness binary isn't on that machine, or its model list failed | Install the agent, or check `harnesses()` |
+| `device_unavailable` | Any call to another machine | The machine didn't answer. The thread or pointer is kept | Follow `next_action`. With `delivery_unknown`, read before you call again |
+| `writes_held` | create | A live thread already writes a resource in `writes` | Wait for it to close, or read `details.holder` |
+
+## Versioning and compatibility
+
+FAP carries its version in several places.
+
+| Where | Field | Value |
+|---|---|---|
+| Spec file | `fap` | `1` |
+| Agent wire `hello` frame | `fap` | `1` |
+| Agent launch environment | `FAP_VERSION` | `1` |
+| Link `hello` request | `versions` | A list such as `[1]` |
+| Link `hello` answer | `link` | `1` |
+
+A spec file whose `fap` isn't `1` doesn't load. It appears under `rejected` with the reason `fap: must be 1`.
+
+On the agent wire, stdout carries frames only. A line on stdout that isn't JSON is ignored, and the host's reducer in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts) passes over a frame whose `type` it doesn't know. A `turn_ended` with a status it doesn't know counts as `error`.
+
+The call surface is strict about fields. `thread_create`, `thread_rename` and `thread_close` refuse an unknown parameter with `invalid_arguments`.
+
+Between machines, the pipe route is strict too. A line that reads as no frame, or carries a key no frame has, is no frame, and the host closes the pipe without dispatching it. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+
+Versions are negotiated by the link's `hello`. The caller sends the versions it speaks, and a host that offers only another version answers `unsupported` with reason `link_version`, before any call is sent. Update the skill on both machines.
+
+A call to an op the host's `hello` didn't list is refused before it's sent. It answers `unsupported` with `details: { op, host_revision }` and `next_action: device("<name>").install()`.
+
+<Note>Planned. Every op declares an access level (`read`, `operate`, `full`), and `hello` reports `access: "full"` and `preset_ceiling: "full-access"`, but no route checks a call against them yet.</Note>
+
+## Worked example
+
+This is the check the reference implementation suggests for a new agent: create a thread, read the answer, send a second message, then close. It's described in [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md), and the client comes from [sdk.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/sdk.ts).
+
+First, drop a spec in `~/.config/omo-harness/drivers/my-agent.json`.
+
+```json
+{ "fap": 1, "id": "my-agent", "label": "My agent", "wire": "fap",
+  "command": ["my-agent", "--fap"], "steer": true, "resume": true, "usage": "tokens" }
+```
+
+Then run the thread from a Bun script or a `js` eval cell.
+
+```js
+const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
+const harness = connect()
+
+const list = await harness.harnesses()
+// my-agent is a row of list.harnesses, or a reason under list.rejected
+
+const made = await harness.thread_create({ harness: "my-agent", prompt: "Reply with pong" })
+if (made.kind === "error") throw new Error(`${made.error.code}: ${made.error.next_action}`)
+
+const read = await harness.thread_read({ thread: made.thread.thread, wait_ms: 120_000 })
+// read.turn.status is "success" and read.turn.response holds pong
+
+await harness.thread_send({ thread: made.thread.thread, message: "Again" })
+// the second turn continues the same conversation
+
+const closed = await harness.thread_close({ thread: made.thread.thread })
+// closed.closed is true, and no agent process is left behind
+```
+
+A complete agent for this flow fits on one page. [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts) is one, and the generic FAP driver passes the conformance kit against it.
+
+<img className="block dark:hidden" src="/images/diagrams/thread-setup-6-light.svg" alt="thread-setup-6 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/thread-setup-6-dark.svg" alt="thread-setup-6 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+  participant Script
+  participant Host as omo-harness
+  participant Agent as my-agent
+  Script->>Host: harnesses()
+  Host-->>Script: rows incl. my-agent
+  Script->>Host: thread_create({ harness: "my-agent", prompt })
+  Host-->>Script: { thread, prompt: receipt }
+  Host->>Agent: hello, prompt
+  Agent-->>Host: ready, ack, assistant, turn_ended
+  Script->>Host: thread_read({ thread, wait_ms })
+  Host-->>Script: { turn: { status: "success", response } }
+  Script->>Host: thread_send({ thread, message })
+  Host-->>Script: receipt
+  Script->>Host: thread_close({ thread })
+  Host->>Agent: close stdin
+  Host-->>Script: { closed: true, reason: "closed" }
+```
+
+</Accordion>
+
+For the turn's events and receipts, see [Receipts](/protocol/receipts). For every parameter of every call, see the [schema](/protocol/schema#thread_create).

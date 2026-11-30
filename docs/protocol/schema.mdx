@@ -3,9 +3,17 @@ title: "Schema"
 description: "Every FAP v1 operation, generated from the reference registry"
 ---
 
-Generated from the operation registry of the reference host ([ops/index.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/ops/index.ts)). The machine-readable copy is [`schema/ops.json`](https://github.com/sisyphuslabs/fap/blob/main/schema/ops.json).
+An op is one call a caller can make. Every op answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`.
 
-Each op declares an **access** level (`read`, `operate`, `full`), which a link uses as a ceiling, and a **retry** class: a `read` op is safe to retry, a `write` op must be read back before it's sent again.
+This page is generated from the op registry in [scripts/src/ops](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/ops/index.ts). Internal ops (`hello`, `thread_receipt`, `fleet_local`) aren't listed.
+
+Each op declares an access level (`read`, `operate` or `full`) and a retry class.
+
+<Note>Planned. Access levels are declared on every op, but no route checks a call against them yet.</Note>
+
+The retry class says whether a call can be resent. A `read` op changes nothing, so the pipe route sends it once more on a fresh pipe when its answer is lost.
+
+A `write` op is never sent twice. If its answer is lost on a call to another machine, you get `device_unavailable` with `details.reason` set to `delivery_unknown`, so read the thread to confirm what happened before calling again. A repeat with the same `idempotency_key` and the same arguments answers the first call's result.
 
 | Op | Access | Retry | Description |
 |---|---|---|---|
@@ -31,7 +39,7 @@ Create a thread.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `harness` | string |  | A harness id, as harnesses lists them. |
+| `harness` | string |  | A harness id, as harnesses lists them. The schema doesn't require it, but a create without it is refused with `invalid_arguments`. |
 | `prompt` | string |  | First message; without it the thread waits. |
 | `name` | string |  | Unique among live threads. |
 | `alias` | string |  | A second name, unique among live threads. |
@@ -42,16 +50,16 @@ Create a thread.
 | `surface` | string |  | A surface id. Default: the first usable. |
 | `reasoning` | string |  | Default: the harness's. One of `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. |
 | `permission_preset` | string |  | Default: full-access. One of `full-access`, `auto`, `accept-edits`, `read-only`. |
-| `skills` | array |  | Skills the first turn activates. |
-| `add_dirs` | array |  | Extra folders, against cwd. |
-| `extra_args` | array |  | Appended to the harness argv. |
-| `handover` | union |  | The skills handed over. Default: all. |
-| `memory` | union |  | The memory folders named. Default: auto. |
-| `parent` | union |  | The session the child reads. Default: auto, the calling one. |
+| `skills` | list of strings |  | Skills the first turn activates. |
+| `add_dirs` | list of strings |  | Extra folders, against cwd. |
+| `extra_args` | list of strings |  | Appended to the harness argv. |
+| `handover` | `all`, `none` or object |  | The skills handed over. Default: all. |
+| `memory` | `auto` or object |  | The memory folders named. Default: auto. |
+| `parent` | `auto`, `none` or object |  | The session the child reads. Default: auto, the calling one. |
 | `origin` | object |  | Who creates the thread. |
 | `json_schema` | object |  | What each answer satisfies. |
-| `writes` | array |  | PR refs, branches or files no other live thread may write. |
-| `checks` | array |  | Commands the runner runs after every turn; receipts in turn.checks. |
+| `writes` | list of strings |  | PR refs, branches or files no other live thread may write. |
+| `checks` | list of objects |  | Commands the runner runs after every turn; receipts in turn.checks. |
 
 ## thread_send
 
@@ -59,7 +67,7 @@ Send a message to a thread.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `thread` | string | yes | Id, name, alias, or <device>/<whole id>. |
+| `thread` | string | yes | Id, name, alias, or &lt;device&gt;/&lt;whole id&gt;. |
 | `all_scope` | boolean |  | Reach every workspace's threads. |
 | `message` | string | yes | The prompt of a turn. |
 | `delivery` | string |  | Default: auto. One of `auto`, `steer`, `follow_up`. |
@@ -73,7 +81,7 @@ Interrupt a thread's active turn.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `thread` | string | yes | Id, name, alias, or <device>/<whole id>. |
+| `thread` | string | yes | Id, name, alias, or &lt;device&gt;/&lt;whole id&gt;. |
 | `all_scope` | boolean |  | Reach every workspace's threads. |
 | `turn_id` | string |  | Stop only this turn, if it is running. |
 
@@ -83,7 +91,7 @@ Withdraw a queued message before its turn starts.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `thread` | string | yes | Id, name, alias, or <device>/<whole id>. |
+| `thread` | string | yes | Id, name, alias, or &lt;device&gt;/&lt;whole id&gt;. |
 | `all_scope` | boolean |  | Reach every workspace's threads. |
 | `idempotency_key` | string |  | A repeat with this key answers the first. |
 | `turn_id` | string | yes | The queued turn to withdraw, as thread_send answered it. |
@@ -94,7 +102,7 @@ Change a thread's model.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `thread` | string | yes | Id, name, alias, or <device>/<whole id>. |
+| `thread` | string | yes | Id, name, alias, or &lt;device&gt;/&lt;whole id&gt;. |
 | `all_scope` | boolean |  | Reach every workspace's threads. |
 | `idempotency_key` | string |  | A repeat with this key answers the first. |
 | `model` | string | yes | A model id, as models lists them. |
@@ -106,7 +114,7 @@ Change a thread's reasoning level.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `thread` | string | yes | Id, name, alias, or <device>/<whole id>. |
+| `thread` | string | yes | Id, name, alias, or &lt;device&gt;/&lt;whole id&gt;. |
 | `all_scope` | boolean |  | Reach every workspace's threads. |
 | `idempotency_key` | string |  | A repeat with this key answers the first. |
 | `level` | string | yes | A reasoning level the harness lists. One of `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. |
@@ -118,7 +126,7 @@ Close a thread.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `thread` | string | yes | Id, name, alias, or <device>/<whole id>. |
+| `thread` | string | yes | Id, name, alias, or &lt;device&gt;/&lt;whole id&gt;. |
 | `all_scope` | boolean |  | Reach every workspace's threads. |
 | `force` | boolean |  | Stop the running turn and drop queued ones. |
 | `graceful` | boolean |  | Wait for the running turn to end. |
@@ -131,7 +139,7 @@ List threads in scope.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `all_scope` | boolean |  | Reach every workspace's threads. |
-| `state` | array |  | Default: running and idle. |
+| `state` | list of `running`, `idle`, `archived` |  | Default: running and idle. |
 
 ## thread_read
 
@@ -139,7 +147,7 @@ Read a thread.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `thread` | string | yes | Id, name, alias, or <device>/<whole id>. |
+| `thread` | string | yes | Id, name, alias, or &lt;device&gt;/&lt;whole id&gt;. |
 | `all_scope` | boolean |  | Reach every workspace's threads. |
 | `cursor` | string |  | An earlier read's next_cursor: older items. |
 | `max_bytes` | number |  | Default 131072, at most 1048576. |
@@ -151,7 +159,7 @@ Change a thread's name or alias.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `thread` | string | yes | Id, name, alias, or <device>/<whole id>. |
+| `thread` | string | yes | Id, name, alias, or &lt;device&gt;/&lt;whole id&gt;. |
 | `all_scope` | boolean |  | Reach every workspace's threads. |
 | `idempotency_key` | string |  | A repeat with this key answers the first. |
 | `name` | string |  | Unique among live threads. |
@@ -180,7 +188,7 @@ Read a fleet snapshot.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `machines` | union |  | all, local, or machine names. Default: all. |
+| `machines` | `all`, `local` or list of strings |  | All machines, this one, or a list of machine names. Default: all. |
 | `include_archived` | boolean |  | Also list archived threads. |
 | `timeout_ms` | number |  | Per machine. Default 20000. |
 
@@ -197,7 +205,7 @@ Install the skill on a device.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `ref` | string |  | What to check out. Default: origin/main. |
-| `shipped` | string |  | The whole commit id bundle carries; install checks out exactly it. |
+| `shipped` | string |  | The whole commit id the bundle carries. Install checks out only that commit. |
 | `bundle` | string |  | A base64 git bundle of shipped, for a machine whose git cannot reach GitHub. |
 
 ## Agent wire frames

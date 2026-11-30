@@ -3,7 +3,17 @@ title: "Initialization"
 description: "The hello handshake on both wires"
 ---
 
+FAP has two wires, and each one opens with a `hello`. The agent wire runs between the host and an agent process. The Link runs between a caller and a host on another machine.
+
+This page covers the opening handshake on both. Turns, calls and events after the handshake are described on the sibling pages, and the full wire is in [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md) and [references/link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md).
+
 ## Agent wire
+
+One agent process serves one thread for as long as turns keep coming. The host starts it for the first turn and sends `hello` before every other frame.
+
+When no turn is queued, the host closes stdin and the process stops. The next turn starts a new process, which gets its own `hello`.
+
+### Launch environment
 
 The host starts the agent process with these environment variables:
 
@@ -16,20 +26,289 @@ The host starts the agent process with these environment variables:
 | `FAP_REASONING` | reasoning level, when one was asked for |
 | `FAP_SESSION`, `FAP_SESSION_FILE` | present when the process should resume a stored conversation |
 
-Then it sends `hello` before any other frame. The agent answers `ready` with the same id once it can take a prompt:
+FAP passes the model on as `FAP_MODEL` and checks nothing. On `wire: "fap"` every preset and reasoning level is accepted and handed over in the environment.
+
+`FAP_SESSION` and `FAP_SESSION_FILE` carry back the `id` and `file` of a `session` frame the agent sent during an earlier turn. Storing the conversation under that id is the agent's job. An agent that never sends `session` starts fresh after each restart.
+
+### Framing
+
+Frames are one JSON object per line. stdout carries frames only, and diagnostics go to stderr.
+
+A line on stdout that isn't JSON is ignored. stderr is kept and shown when the process exits early.
+
+### hello (host to agent)
+
+```json
+{ "type": "hello", "id": "h1", "fap": 1 }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | always `"hello"` |
+| `id` | string | yes | the frame id; the agent echoes it in `ready` |
+| `fap` | number | yes | the FAP version, always `1` |
+
+### ready (agent to host)
+
+The agent answers `ready` with the same id once it can take a prompt.
+
+```json
+{ "type": "ready", "id": "h1" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | always `"ready"` |
+| `id` | string | yes | the `id` of the `hello` it answers |
+
+### Agent handshake flow
+
+<img className="block dark:hidden" src="/images/diagrams/initialization-light.svg" alt="initialization diagram" />
+<img className="hidden dark:block" src="/images/diagrams/initialization-dark.svg" alt="initialization diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant A as Agent process
+    H->>A: spawn with FAP_VERSION, FAP_THREAD, FAP_MODEL, FAP_PRESET, ...
+    H->>A: {"type":"hello","id":"h1","fap":1}
+    A-->>H: {"type":"ready","id":"h1"}
+    H->>A: {"type":"prompt","id":"p1","turn_id":"t0001","message":"..."}
+    A-->>H: {"type":"ack","id":"p1","status":"active"}
+    Note over H,A: turn frames, ending with turn_ended
+    H->>A: close stdin when no turn is queued
+```
+
+</Accordion>
+
+### The spec file that declares an agent
+
+The host only sends `hello` to an agent that a spec file declares. A spec is a `<id>.json` file in `~/.config/omo-harness/drivers/` or in a folder named by `OMO_HARNESS_DRIVERS`.
+
+```json
+{ "fap": 1, "id": "my-agent", "label": "My agent", "wire": "fap",
+  "command": ["my-agent", "--fap"], "steer": true, "resume": true, "usage": "tokens" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `fap` | number | yes | must be `1` |
+| `id` | string | yes | 2 to 32 of a-z 0-9 and `-`, starting with a letter |
+| `label` | string | yes | a display name |
+| `wire` | string | yes | `fap` or `terminal` |
+| `command` | list of strings | yes | the agent's argv; a bare first word is looked up on PATH |
+| `default_model` | string | no | the model used when none is asked for |
+| `steer` | boolean | no | the agent answers `steer` frames (always false over a terminal) |
+| `resume` | boolean | no | the agent resumes the session `FAP_SESSION` names |
+| `usage` | string | no | what `usage` frames carry: `tokens` (the default), `tokens+cost` or `none` |
+| `env` | object of strings | no | extra environment for the agent |
+
+The checks are in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts). A file that fails them shows up under `rejected` in `harnesses()`, with a reason naming the field at fault, such as `fap: must be 1`.
+
+## Link
+
+A Link opens with its own `hello`. The answer names the link version, the ops the host supports, the access ceiling and a stable host id, so a caller can check what a far host knows before calling it.
+
+On the pipe route the Link speaks JSON-RPC 2.0, one object per line. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+
+### hello request (caller to host)
+
+```json
+{ "jsonrpc": "2.0", "id": 1, "method": "hello", "params": { "versions": [1] } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `jsonrpc` | string | yes | always `"2.0"` |
+| `id` | number | yes | a positive integer; ids increase on a pipe and are never reused |
+| `method` | string | yes | `"hello"` |
+| `params.versions` | list of numbers | yes | the link versions the caller speaks; non-empty, each a positive integer |
+
+`params` may hold no key other than `versions`.
+
+### hello reply (host to caller)
+
+The reply's `result` is the `hello` call's answer without `kind`.
+
+```json
+{ "jsonrpc": "2.0", "id": 1, "result": {
+  "link": 1, "ops": ["thread_create", "thread_send", "..."], "access": "full",
+  "preset_ceiling": "full-access", "host_id": "...", "skill_head": "..." } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `jsonrpc` | string | yes | always `"2.0"` |
+| `id` | number | yes | the id of the `hello` request |
+| `result.link` | number | yes | the link version, `1` |
+| `result.ops` | list of strings | yes | every call the skill on that host answers |
+| `result.access` | string | yes | always `"full"` |
+| `result.preset_ceiling` | string | yes | always `"full-access"` |
+| `result.host_id` | string | no | the id kept in `<state_dir>/host.json`; absent from a host whose skill predates it |
+| `result.skill_head` | string | no | the commit the host's skill is checked out at |
+
+The `Hello` type is in [link.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/link.ts), and the op list comes from [catalog.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/ops/catalog.ts).
+
+<Note>Planned. Every op declares `read`, `operate` or `full`, and `hello` reports `access: "full"` and `preset_ceiling: "full-access"`, but no route checks a call against them yet.</Note>
+
+### Error reply (host to caller)
+
+```json
+{ "jsonrpc": "2.0", "id": 1, "error": { "code": 2, "message": "..." } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `jsonrpc` | string | yes | always `"2.0"` |
+| `id` | number | yes | the id of the request it answers |
+| `error.code` | number | yes | `1` when the request failed on the host with an error of its own, `2` when the host read it after its goodbye and didn't dispatch it |
+| `error.message` | string | yes | what went wrong |
+| `error.data` | object | no | extra detail |
+
+### Asking hello without a pipe
+
+No CLI command or MCP tool offers `hello`, but you can call it by name. `echo '{}' | bun cli.ts call hello` prints this machine's answer, and `harness.device(name).call("hello", {})` asks another machine's:
+
+```ts
+{ kind: "ok", link: 1, ops, access: "full", preset_ceiling: "full-access", host_id, skill_head? }
+```
+
+### Link handshake flow
+
+<img className="block dark:hidden" src="/images/diagrams/initialization-2-light.svg" alt="initialization-2 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/initialization-2-dark.svg" alt="initialization-2 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant S as cli.ts link serve (host)
+    C->>S: open pipe
+    C->>S: {"jsonrpc":"2.0","id":1,"method":"hello","params":{"versions":[1]}}
+    alt valid hello answer
+        S-->>C: {"jsonrpc":"2.0","id":1,"result":{"link":1,"ops":[...],...}}
+        C->>C: write links/<device>.json (host_id, ops, skill_head, checked_at, route)
+        C->>S: call / subscribe frames
+    else skill without link serve
+        S-->>C: usage on stderr, nothing on stdout, exit 2
+        C->>C: record old_skill, use the per-call route
+    else no answer within 30 s
+        C->>C: device_unavailable, hello_failed, phase not_reached
+    end
+```
+
+</Accordion>
+
+### What the caller does with the answer
+
+A caller keeps what it learned in `<state_dir>/links/<device>.json`. It records `host_id` the first time and refreshes `ops`, `skill_head` and `checked_at` on every later `hello`.
+
+The per-call route sends one remote command per call instead of holding a pipe. On that route, a record older than ten minutes costs one `hello` before the next call.
+
+On the pipe route, two concurrent first calls send one `hello` between them.
+
+A call to an op that `hello` didn't list is refused before anything is sent. When a later `hello` reports a different host id, every call to that name is refused and the record is left as it was.
+
+<img className="block dark:hidden" src="/images/diagrams/initialization-3-light.svg" alt="initialization-3 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/initialization-3-dark.svg" alt="initialization-3 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant S as Host
+    C->>S: hello
+    S-->>C: result with host_id "B"
+    C->>C: recorded host_id is "A"
+    C-->>C: device_unavailable, reason host_changed, nothing sent
+```
+
+</Accordion>
+
+## Errors
+
+Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`. Act on `next_action`, which names the call that fixes the problem. The codes are listed in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts), and the link failures in [outcome.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/outcome.ts).
+
+| Code | When | Why | What to do |
+|---|---|---|---|
+| `device_unavailable` (reason `hello_failed`) | The far end didn't answer `hello` | The pipe didn't start or its process ended, `hello` passed its 30 s deadline, or the answer wasn't a valid hello. Nothing was sent | Check the machine with `devices()`, update it with `device(name).install()`, call again |
+| `unsupported` (reason `link_version`) | The host offers only a link version the caller doesn't speak | The far end speaks another link version. Nothing was sent | Update the skill on both machines |
+| `unsupported` (reason `link_serve_missing`) | The skill there has no `link serve` and `OMO_HARNESS_LINK=pipe` is set, or there's no `hc` or `ssh` to fall back on | The per-call route may not serve it. Nothing was sent | Run `device(name).install()`, then call again |
+| `unsupported` (op not in `ops`) | A call names an op the host's `hello` didn't list | The skill there is older; `details` gives `op` and `host_revision` | Run `device("<name>").install()` |
+| `unsupported` (answer to `hello`) | A skill from before the handshake is asked `hello` | It has no handshake | Run `device("<name>").install()` |
+| `device_unavailable` (reason `host_changed`) | `hello` reports a host id other than the recorded one | Another machine answers to that name. Nothing was sent | Confirm the machine, remove `<state_dir>/links/<device>.json`, call again |
+| `device_unavailable` (reason `link_closed`) | `hello` is asked on a link that was closed | The link refuses everything after `close()`, phase `not_reached` | Call again through a link that's open |
+| Turn ends `error` | A terminal agent's bridge refuses the turn before it's ready | The error text follows `the harness exited with code 1 before it was ready:` | Read `turn.error` and stderr; fix the agent or its spec |
+
+The host also closes the pipe without dispatching anything when it reads a frame before `hello`, a second `hello`, a line that isn't a valid frame or an id that doesn't increase.
+
+## Versioning and compatibility
+
+These fields carry a version.
+
+| Field | Where | Value |
+|---|---|---|
+| `FAP_VERSION` | agent launch environment | `1` |
+| `fap` | `hello` frame on the agent wire | `1` |
+| `fap` | spec file | must be `1`, or the file is rejected |
+| `versions` | Link `hello` request params | the link versions the caller speaks, `[1]` |
+| `link` | Link `hello` answer | `1` |
+
+On the agent wire, the host ignores a stdout line that isn't JSON. The reducer in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts) ignores a frame whose `type` it doesn't know and reads only the fields it names.
+
+On the Link, the rules are strict. A line that reads as none of the frames, or carries a key none of them has, is no frame, and the host closes the pipe on it.
+
+Version negotiation is done in `hello`. The caller lists the versions it speaks, and a host that offers only a version the caller lacks is answered `unsupported` with reason `link_version` before any call goes out.
+
+A skill from before the pipe route prints its usage on stderr, writes nothing on stdout and exits with code 2. The caller records `old_skill`, serves that machine on the per-call route, and doesn't try the pipe again for ten minutes. A skill from before the handshake yields `{ legacy: true }` from `hello` and has no op list, so its calls are sent and its own `Unknown call "<op>".` answer becomes an `unsupported` refusal.
+
+<Note>Planned. The `old_skill` fallback is temporary. One release before it is removed, it becomes the `unsupported` refusal with reason `link_serve_missing`.</Note>
+
+## Worked example
+
+This example attaches an agent and follows its first launch. The agent side mirrors [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts), the complete stand-in agent the generic FAP driver passes against.
+
+First, save a spec as `~/.config/omo-harness/drivers/my-agent.json`:
+
+```json
+{ "fap": 1, "id": "my-agent", "label": "My agent", "wire": "fap",
+  "command": ["my-agent", "--fap"], "steer": true, "resume": true, "usage": "tokens" }
+```
+
+Then create a thread with a prompt:
+
+```js
+const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
+const harness = connect()
+const made = await harness.thread_create({ harness: "my-agent", prompt: "Reply with pong" })
+```
+
+The host spawns `my-agent --fap` with `FAP_VERSION=1`, `FAP_THREAD` set to the new thread id, `FAP_MODEL=default` and `FAP_PRESET=full-access`. The lines on the agent's stdin and stdout read:
 
 ```json
 { "type": "hello", "id": "h1", "fap": 1 }
 { "type": "ready", "id": "h1" }
+{ "type": "prompt", "id": "p1", "turn_id": "t0001", "message": "..." }
+{ "type": "ack", "id": "p1", "status": "active" }
+{ "type": "assistant", "text": "pong" }
+{ "type": "turn_ended", "status": "success", "response": "pong" }
 ```
 
-## Link
-
-A link opens with its own `hello`. The answer names the link version, the ops the host supports, the access ceiling and a stable host id, so a caller can check what a far host knows before calling it:
+To run the same thread on another machine, start from `harness.device("build-box")`. Before its first call, the caller opens a pipe to `cli.ts link serve` there and sends the Link `hello`:
 
 ```json
-{ "link": 1, "ops": ["thread_create", "thread_send", "..."], "access": "full",
-  "preset_ceiling": "full-access", "host_id": "..." }
+{ "jsonrpc": "2.0", "id": 1, "method": "hello", "params": { "versions": [1] } }
+{ "jsonrpc": "2.0", "id": 1, "result": { "link": 1, "ops": ["thread_create", "..."], "access": "full", "preset_ceiling": "full-access", "host_id": "..." } }
 ```
 
-Source: [`scripts/src/ops/catalog.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/ops/catalog.ts).
+Every frame is written by `encode` in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts) in one key order. [frames.ndjson](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/fixtures/link/frames.ndjson) holds a line of every frame kind, and conformance clause L01 checks that each round-trips.
+
+To check the attachment, run the conformance kit against a stand-in:
+
+```sh
+bun ~/.agents/skills/omo-harness/scripts/conformance.ts --driver my-agent.json --binary my-stand-in.ts
+```

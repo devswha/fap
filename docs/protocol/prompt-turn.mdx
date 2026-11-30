@@ -3,7 +3,16 @@ title: "Prompt turn"
 description: "One prompt, its events, and its ending"
 ---
 
-A turn starts with a prompt and ends with exactly one `turn_ended`.
+A turn starts with a prompt and ends with one `turn_ended`. Nothing about the turn comes after that frame.
+
+This page covers both ends of a turn. A caller sends a message with `thread_send`, and the host hands it to the agent over the agent wire as a `prompt` frame.
+
+The agent wire is described in full in [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md), and its frames are listed in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
+
+<img className="block dark:hidden" src="/images/diagrams/prompt-turn-light.svg" alt="prompt-turn diagram" />
+<img className="hidden dark:block" src="/images/diagrams/prompt-turn-dark.svg" alt="prompt-turn diagram" />
+
+<Accordion title="Mermaid source">
 
 ```mermaid
 sequenceDiagram
@@ -22,28 +31,468 @@ sequenceDiagram
   A-->>H: turn_ended { status, response?, error? }
 ```
 
+</Accordion>
+
+## Before the first turn
+
+One agent process serves one thread for as long as turns keep coming. The host starts it for the first turn and sends `hello` before any other frame.
+
+<img className="block dark:hidden" src="/images/diagrams/prompt-turn-2-light.svg" alt="prompt-turn-2 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/prompt-turn-2-dark.svg" alt="prompt-turn-2 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+  participant H as Host
+  participant A as Agent
+  H->>A: start process (env FAP_VERSION, FAP_THREAD, FAP_MODEL, ...)
+  H->>A: hello { id: "h1", fap: 1 }
+  A-->>H: ready { id: "h1" }
+  H->>A: prompt { id: "p1", turn_id: "t0001", message }
+```
+
+</Accordion>
+
+```json
+{ "type": "hello", "id": "h1", "fap": 1 }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `hello`. |
+| `id` | string | yes | The id the agent echoes in its `ready`. |
+| `fap` | number | yes | The FAP version, `1`. |
+
+```json
+{ "type": "ready", "id": "h1" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `ready`. |
+| `id` | string | yes | The `id` of the `hello` it answers. The agent sends it once it can take a prompt. |
+
+The host starts the process with these environment variables.
+
+| Variable | Meaning |
+|---|---|
+| `FAP_VERSION` | The wire version, `1`. |
+| `FAP_THREAD` | The thread the process serves. |
+| `FAP_MODEL` | The model. FAP passes it on and checks nothing; unset means `default`. |
+| `FAP_PRESET` | The permission preset. |
+| `FAP_REASONING` | The reasoning level. |
+| `FAP_SESSION` | The `id` of the last `session` frame, set when a session is resumed. |
+| `FAP_SESSION_FILE` | The `file` of the last `session` frame, set when a session is resumed. |
+
 ## Sending a turn
+
+A caller starts a turn with `thread_send`.
 
 ```js
 await fap.thread_send({ thread: "fix-date", message: "Also add a regression test", delivery: "auto" })
 ```
 
-`delivery` is `auto`, `follow_up` (queue after the current turn) or `steer` (inject into the running turn, see [Steering](/protocol/steering)). `expected_turn_id` refuses the send with `expected_turn_mismatch` if another turn slipped in first.
+`delivery` is `auto`, `follow_up` (queue after the current turn) or `steer` (inject into the running turn, see [Steering](/protocol/steering)). If `expected_turn_id` isn't the running turn, the send is refused with `expected_turn_mismatch`.
+
+### The request
+
+```json
+{
+  "thread": "fix-date",
+  "message": "Also add a regression test",
+  "delivery": "auto",
+  "expected_turn_id": "t0001",
+  "summary": "regression test",
+  "idempotency_key": "send-fix-date-2",
+  "all_scope": false
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | Id, name, alias, or `<device>/<whole id>`. |
+| `message` | string | yes | The prompt of the turn, at most 32768 bytes. |
+| `delivery` | `auto`, `steer`, `follow_up` | no | How the message joins the thread. Default `auto`. |
+| `expected_turn_id` | string | no | The running turn the message is for. Another turn refuses the send. |
+| `summary` | string | no | A short label the turn is shown with. |
+| `idempotency_key` | string | no | A repeat with this key and the same arguments answers the first send's turn. |
+| `all_scope` | boolean | no | Reach every workspace's threads. |
+
+The call refuses any other field with `invalid_arguments`, since its schema allows no extra properties.
+
+### The receipt
+
+A send on this machine answers with a receipt.
+
+```json
+{
+  "kind": "ok",
+  "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6",
+  "turn_id": "t0002",
+  "delivery": "new_turn",
+  "result_path": "<state_dir>/threads/<id>/turns/t0002/result.json",
+  "events_path": "<state_dir>/threads/<id>/events.ndjson",
+  "watch_command": "OMO_HARNESS_STATE='<state dir>' bun '<skill>/scripts/cli.ts' watch <thread id> --from t0002",
+  "address": "<machine>/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6"
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | string | yes | `ok`. A refusal is `error` instead (see [Errors](#errors)). |
+| `thread` | string | yes | The thread id. |
+| `turn_id` | string | yes | The turn this message became. |
+| `delivery` | `new_turn`, `steer`, `follow_up`, `uncertain` | yes | `follow_up` means queued behind a running turn. `uncertain` is a steer that may or may not have reached the turn. |
+| `result_path` | string | yes | The turn's `result.json`, written once when the turn ends. |
+| `events_path` | string | yes | The thread's `events.ndjson`. |
+| `watch_command` | string | yes | A command to arm as a monitor. It prints one line per event and exits at `idle`. |
+| `transport` | string | no | `cli` marks an `omo` thread driven through the omo CLI. |
+| `address` | string | yes | A complete `<machine>/<whole-thread-id>` to pass as the next call's `thread`. |
+| `warning` | string | no | Set when the local receipt cache wasn't updated. |
+
+A send to a thread on another machine answers a device receipt instead. Like the local one, it also carries `address`, which the example below leaves out.
+
+```json
+{
+  "kind": "ok",
+  "device": "build-box",
+  "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6",
+  "turn_id": "t0002",
+  "delivery": "new_turn",
+  "remote_result_path": "<remote state_dir>/threads/<id>/turns/t0002/result.json",
+  "remote_events_path": "<remote state_dir>/threads/<id>/events.ndjson",
+  "watch_command": "OMO_HARNESS_STATE='<state_dir>' bun '<this skill>/scripts/cli.ts' watch 'build-box/<thread>' --from 't0002'"
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `device` | string | yes | The machine that runs the thread. |
+| `thread` | string | yes | The thread id there. |
+| `turn_id` | string | yes | The turn this message became. |
+| `delivery` | string | yes | As in the local receipt. |
+| `remote_result_path` | string | yes | The turn's `result.json`, a file on that machine. |
+| `remote_events_path` | string | yes | The thread's events, a file on that machine. |
+| `watch_command` | string | yes | A command for the caller's machine. It follows the thread through the Link, the connection that carries calls to another machine. |
+
+A steer can also answer `{ thread, delivery: "steer", status: "pending", receipt_path }` or `status: "failed"` with a `reason`. [Steering](/protocol/steering) covers those.
+
+### From send to prompt
+
+<img className="block dark:hidden" src="/images/diagrams/prompt-turn-3-light.svg" alt="prompt-turn-3 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/prompt-turn-3-dark.svg" alt="prompt-turn-3 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+  participant C as Caller
+  participant H as Host (runner)
+  participant A as Agent
+  C->>H: thread_send { thread, message, delivery }
+  H-->>C: receipt { turn_id, delivery, watch_command }
+  H->>A: prompt { id, turn_id, message }
+  A-->>H: ack { id, status: "active" }
+  A-->>H: assistant, tool_start, tool_end, usage
+  A-->>H: turn_ended { status, response? }
+  H->>H: write turns/<turn>/result.json
+  C->>H: watch_command prints turn_ended, then idle
+```
+
+</Accordion>
+
+Never poll for the end of a turn. Arm `watch_command` as a monitor, as [monitors.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/monitors.md) shows, then read the thread.
+
+## The prompt frame
+
+```json
+{ "type": "prompt", "id": "p1", "turn_id": "t0002", "message": "Also add a regression test" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `prompt`. |
+| `id` | string | yes | The id the agent echoes in its `ack`. |
+| `turn_id` | string | yes | The turn this prompt starts. |
+| `message` | string | yes | The text of the turn. |
+
+```json
+{ "type": "ack", "id": "p1", "status": "rejected", "reason": "busy with setup" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `ack`. |
+| `id` | string | yes | The `id` of the `prompt` it answers. The host ignores an `ack` with another id. |
+| `status` | `active`, `queued`, `rejected` | yes | `active` starts the turn now. `queued` means the agent accepted the prompt but starts it after the turn it's running. |
+| `reason` | string | no | Why the prompt was rejected. Sent with `rejected`. |
+
+The host treats any status other than `active` or `queued` as a rejection. Without a `reason`, the rejection reads `ack status "<status>"`.
+
+### A queued prompt
+
+<img className="block dark:hidden" src="/images/diagrams/prompt-turn-4-light.svg" alt="prompt-turn-4 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/prompt-turn-4-dark.svg" alt="prompt-turn-4 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+  participant H as Host
+  participant A as Agent
+  H->>A: prompt { id: "p1", turn_id: "t0001", message }
+  A-->>H: ack { id: "p1", status: "active" }
+  H->>A: prompt { id: "p2", turn_id: "t0002", message }
+  A-->>H: ack { id: "p2", status: "queued" }
+  A-->>H: turn_ended (t0001)
+  A-->>H: assistant, usage (t0002)
+  A-->>H: turn_ended (t0002)
+```
+
+</Accordion>
+
+The host still waits for the queued turn's own `turn_ended`.
+
+## Events while a turn runs
+
+The agent writes frames on stdout, one JSON object per line. Diagnostics go to stderr, which is kept and shown when the process exits early.
+
+```json
+{ "type": "assistant", "text": "Adding the test now." }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `assistant`. |
+| `text` | string | yes | Answer text, appended to the turn's answer. |
+
+```json
+{ "type": "thinking", "text": "The parser drops the timezone." }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `thinking`. |
+| `text` | string | yes | Reasoning text. It's stored in `events.ndjson` and not yielded by `events()`. |
+
+```json
+{ "type": "notice", "text": "declined command (read-only)" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `notice`. |
+| `text` | string | yes | A note about the turn. It's stored and not yielded by `events()`. |
+
+```json
+{ "type": "tool_start", "id": "tool-1", "name": "write", "input": { "path": "src/date.test.ts" } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `tool_start`. |
+| `id` | string | yes | Pairs this start with its `tool_end`. |
+| `name` | string | yes | The tool's name. The host shows `tool` when it's missing. |
+| `input` | | no | What the tool was called with. |
+
+```json
+{ "type": "tool_end", "id": "tool-1", "output": "wrote 24 lines", "failed": false }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `tool_end`. |
+| `id` | string | yes | The `id` of the matching `tool_start`. |
+| `output` | string | no | What the tool returned. |
+| `failed` | boolean | no | `true` marks a failed call. It counts in the turn's `failures`. |
+
+```json
+{ "type": "usage", "input_tokens": 1200, "output_tokens": 310, "cache_read_tokens": 800, "thinking_tokens": 90, "cost_usd": 0.012 }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `usage`. |
+| `input_tokens` | number | yes | Input tokens. A missing count reads as 0, as for every count below. |
+| `output_tokens` | number | yes | Output tokens. |
+| `cache_read_tokens` | number | no | Tokens read from cache. |
+| `thinking_tokens` | number | no | Reasoning tokens. |
+| `cost_usd` | number | no | The turn's cost, for a spec with `usage: "tokens+cost"`. |
+
+The host adds the four counts into `total_tokens`. The last `usage` frame of a turn is the one that's kept.
+
+```json
+{ "type": "session", "id": "sess-42", "file": "/home/me/.my-agent/sess-42.json" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `session`. |
+| `id` | string | yes | The session the next process resumes. The host ignores a `session` frame without it. |
+| `file` | string | no | A file the next process gets back as `FAP_SESSION_FILE`. |
+
+When no turn is queued, the host stops the process by closing stdin. The next turn starts a new one, which gets the session back as `FAP_SESSION` and `FAP_SESSION_FILE`. Storing the conversation under that id is the agent's job, and an agent that never sends `session` starts fresh after each restart.
 
 ## Ending a turn
 
-The last frame of every turn is:
+The last frame of every turn is `turn_ended`.
 
 ```json
 { "type": "turn_ended", "status": "success", "response": "Done. Test added in src/date.test.ts." }
 ```
 
-`status` is `success`, `error` or `interrupted`. When `response` is missing, the answer is the turn's `assistant` texts joined in order.
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `turn_ended`. |
+| `status` | `success`, `error`, `interrupted` | yes | How the turn ended. |
+| `response` | string | no | The turn's answer. |
+| `error` | string | no | What went wrong, for an `error` turn. |
+
+When `response` is missing, the answer is the turn's `assistant` texts joined in order.
+
+A status the host doesn't know ends the turn as `error`, with the message `the agent ended the turn with status "<status>"`. A turn with no `turn_ended` at all is recorded the same way.
+
+### Aborting a turn
+
+<img className="block dark:hidden" src="/images/diagrams/prompt-turn-5-light.svg" alt="prompt-turn-5 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/prompt-turn-5-dark.svg" alt="prompt-turn-5 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+  participant C as Caller
+  participant H as Host
+  participant A as Agent
+  C->>H: thread_interrupt { thread, turn_id? }
+  H->>A: abort
+  A-->>H: turn_ended { status: "interrupted" }
+```
+
+</Accordion>
+
+```json
+{ "type": "abort" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | `abort`. The agent ends the turn with `turn_ended` status `interrupted`. |
+
+The turn the caller reads afterwards has a status of `queued`, `running`, `success`, `error`, `canceled`, `interrupted` or `lost`. `lost` means the runner died and couldn't recover the turn, so send the message again.
 
 ## The first message
 
-The first message of a conversation carries one context paragraph from the caller ahead of the caller's text: which thread started the agent and where to look when the brief leaves something out. An agent that wants only the caller's words reads after the first blank line.
+The first message of a conversation carries a context paragraph ahead of the caller's text. It's ordinary prompt text that says which thread started the agent and where to look when the brief leaves something out.
+
+An agent that wants only the caller's words reads after the first blank line.
+
+"First" means a turn whose process had no session to resume. So an agent that never sends `session` gets the paragraph again after each restart.
 
 ## Structured output
 
-When a caller passes `json_schema`, an agent that supports it natively gets it natively. Otherwise the schema goes into the message and the last JSON block of the answer is the result.
+When a caller passes `json_schema`, an agent with native structured output gets the schema directly. Otherwise the schema goes into the message, and the last JSON block of the answer is the result.
+
+A FAP spec gets `prompted` structured output unless set otherwise. The turn's `structured_output` or `structured_error` shows up in `thread_read`.
+
+## Errors
+
+Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`. Act on `next_action`, which names the call that fixes the problem.
+
+```json
+{
+  "kind": "error",
+  "error": {
+    "code": "expected_turn_mismatch",
+    "message": "...",
+    "next_action": "...",
+    "details": {}
+  }
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | string | yes | `error`. |
+| `error.code` | string | yes | One of the codes below. |
+| `error.message` | string | yes | What happened, in words. |
+| `error.next_action` | string | no | The call that fixes it. |
+| `error.details` | object | no | Facts about the refusal, such as `reason` or `link`. |
+
+These are the codes a `thread_send` can return.
+
+| Code | When | Why | What to do |
+|---|---|---|---|
+| `invalid_arguments` | A parameter is missing, mistyped or unknown. | `thread` and `message` are required, and no other field is allowed. | Fix the call's parameters. |
+| `not_found` | The `thread` value matched nothing. | Nothing in this state folder matches it, or a qualified address didn't use the whole thread id. | Check the value, or use `<device>/<whole id>` for another machine. |
+| `ambiguous_target` | The `thread` value matched several threads. | A prefix or name is shared. | Use a longer prefix or the whole id. |
+| `scope_denied` | The thread belongs to another workspace. | A client sees its own workspace by default. | Pass `all_scope: true`. |
+| `message_too_large` | The message is over 32768 bytes. | That's the message limit. | Put the long text in a file and name the file. |
+| `idempotency_conflict` | The key was used before with other arguments. | A key answers only the arguments it was first used with. | Use a new key, or repeat the first arguments. |
+| `unsupported` | `steer` on a harness without steer, or a thread on a shared server sent from a client made with `connect({ env })`. | The surface lacks the feature, or the reason is `env_not_shared`. | Send `follow_up` or interrupt first, or send from a client made without `env`. |
+| `closed` | The thread is closing or archived. | A closed thread takes no turns. | Create a new thread. |
+| `expected_turn_mismatch` | `expected_turn_id` isn't the running turn. | The turn you named isn't the one running. | Read the thread, then send again. |
+| `driver_changed` | The spec or driver file changed or vanished since the thread was created. | The thread is pinned to its driver. | Restore the file or create a new thread. |
+| `harness_unavailable` | The harness binary isn't on that machine. | The agent can't be started. | Install the agent, or check `harnesses()`. |
+| `device_unavailable` | Another machine didn't answer. | The Link failed; `details.link` says how far the call got. | Read the thread before sending again. With `details.reason: "delivery_unknown"` the send may have run. |
+
+A refusal on the agent side doesn't fail the send. The turn ends `error` with the reason in `turn.error`, for example after `the harness exited with code 1 before it was ready:`.
+
+## Versioning and compatibility
+
+FAP's version is `1`. It appears in three places.
+
+| Where | Field | Value |
+|---|---|---|
+| The spec file | `fap` | `1`. Any other value rejects the file with `fap: must be 1`, and it's listed under `rejected` in `harnesses()`. |
+| The `hello` frame | `fap` | `1`. |
+| The launch environment | `FAP_VERSION` | `1`. |
+
+The host sends `hello` with `fap: 1` and waits for `ready`. The sources describe no other version negotiation on the agent wire.
+
+The host is lenient about what it reads from the agent.
+
+- A line on stdout that isn't JSON is ignored.
+- A frame with an unknown `type` is ignored.
+- Fields a frame doesn't define are ignored, since the host reads only the fields listed above.
+- An unknown `ack` status counts as a rejection, and an unknown `turn_ended` status ends the turn as `error`.
+
+The caller side is strict instead. `thread_send` refuses unknown parameters with `invalid_arguments`.
+
+Calls to another machine ride the Link, which has its own version. Its `hello` carries `versions: [1]`, and a far end that speaks another link version is refused `unsupported` with reason `link_version`. [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md) covers it.
+
+## Worked example
+
+The host folds an agent's frames into one turn with `reduce` and reads the ending with `outcomeOf`, both in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts). This is one turn, line by line, as it crosses the wire.
+
+```text
+host  → {"type":"prompt","id":"p2","turn_id":"t0002","message":"Also add a regression test"}
+agent → {"type":"ack","id":"p2","status":"active"}
+agent → {"type":"assistant","text":"Adding the test. "}
+agent → {"type":"tool_start","id":"tool-1","name":"write","input":{"path":"src/date.test.ts"}}
+agent → {"type":"tool_end","id":"tool-1","output":"wrote 24 lines"}
+agent → {"type":"assistant","text":"Done."}
+agent → {"type":"usage","input_tokens":1200,"output_tokens":310}
+agent → {"type":"session","id":"sess-42"}
+agent → {"type":"turn_ended","status":"success"}
+```
+
+`promptAck` reads the `ack` as `active`. Each `assistant` frame appends to the turn's text, so the text becomes `Adding the test. Done.`.
+
+The `usage` frame becomes `{ input_tokens: 1200, output_tokens: 310, cache_read_tokens: 0, thinking_tokens: 0, total_tokens: 1510 }`. The `session` frame is kept for the next process, which starts with `FAP_SESSION=sess-42`.
+
+`turn_ended` has no `response`, so `outcomeOf` uses the joined text.
+
+```json
+{
+  "status": "success",
+  "response": "Adding the test. Done.",
+  "harness_status": "success",
+  "usage": { "input_tokens": 1200, "output_tokens": 310, "cache_read_tokens": 0, "thinking_tokens": 0, "total_tokens": 1510 }
+}
+```
+
+Had the agent sent `{"type":"turn_ended","status":"finished"}`, the outcome would be `status: "error"` with `error: "the agent ended the turn with status \"finished\""`.
+
+A complete agent that speaks this wire fits on one page, and [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts) is one. The generic FAP driver passes the conformance kit against it.

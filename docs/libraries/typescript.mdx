@@ -3,28 +3,36 @@ title: "TypeScript"
 description: "The reference SDK"
 ---
 
-The reference SDK ships with [omo-harness](https://github.com/sisyphuslabs/omo-harness-skill). It has no runtime dependencies and runs on Bun 1.4 or later straight from the `.ts` sources.
+The reference SDK ships with [omo-harness](https://github.com/sisyphuslabs/omo-harness-skill). It has no runtime dependencies, and Bun 1.4 runs it straight from the `.ts` sources.
+
+Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`. Calls don't throw for a refusal, so check `kind` first. A call throws only for a corrupt state file or a bug, and `events()` is the exception: it throws the refusal when the thread can't be found or followed. `next_action` names the call that fixes the problem.
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
 const fap = connect()
+const made = await fap.thread_create({ harness: "agy", prompt: "hi" })
+if (made.kind === "error") throw new Error(`${made.error.code}: ${made.error.next_action}`)
 ```
 
 | Option | Effect |
 |---|---|
 | `connect({ env, home })` | run against another environment |
-| `connect({ pipes })` | supply your own pipe providers for other machines |
-| `connect({ tools })` | inside an omo session, route omo threads over its thread tools |
+| `connect({ pipes })` | supply your own pipe providers (objects with `name`, `private` and `open(device)` that return a two-way line pipe to a machine), which are asked first when a call goes to another machine |
+| `connect({ tools })` | inside an omo session, run `omo` threads through the session's thread tools instead of the omo CLI |
 
-`OMO_HARNESS_DRIVERS` adds folders of spec and driver files. `OMO_HARNESS_STATE` moves the state folder. `OMO_HARNESS_LINK_STRICT=1` sends local calls through JSON serialization, so a local test sees exactly what a remote caller would.
+`OMO_HARNESS_DRIVERS` adds folders of spec and driver files, which are read after `~/.config/omo-harness/drivers`. `OMO_HARNESS_STATE` moves the state folder, which defaults to `~/.local/state/omo-harness`.
+
+`OMO_HARNESS_LINK_STRICT=1` passes every parameter and result of a local call through JSON, so a local test sees what a remote caller would.
+
+It doesn't affect this machine's part of `fleet_events` (a stream of fleet changes) and `watch_all` (which follows every thread), because those read this machine's threads directly instead of going through the local link, the in-process route every other local call takes. The routes are described in [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md).
 
 The same calls are available from a shell:
 
 ```sh
-echo '{"harness":"echo","prompt":"hi"}' | bun ~/.agents/skills/omo-harness/scripts/cli.ts call thread_create
+echo '{"harness":"agy","prompt":"hi"}' | bun ~/.agents/skills/omo-harness/scripts/cli.ts call thread_create
 ```
 
-Source: [`scripts/sdk.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/sdk.ts), [`scripts/cli.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/cli.ts).
+The SDK lives in [`scripts/sdk.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/sdk.ts) and the CLI in [`scripts/cli.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/cli.ts).
 
-<Note>**Planned.** SDKs in other languages, generated from \`schema/ops.json\`.</Note>
+<Note>Planned. SDKs in other languages.</Note>
 

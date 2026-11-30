@@ -3,7 +3,13 @@ title: "Receipts and watching"
 description: "Wait for turns without polling"
 ---
 
-Every `thread_create` with a prompt and every `thread_send` answers with a receipt. Callers wait on the receipt, never on a sleep loop.
+In FAP, a thread is a conversation with an agent, and each message you send starts a turn. Every `thread_create` with a prompt and every `thread_send` answers with a receipt, a small object that tells you how to wait for that turn. Callers wait on the receipt, never on a sleep loop.
+
+A turn can run for seconds or for an hour. A runner, a background process the host starts per thread, takes queued turns in order and exits when the queue is empty. You arm a monitor with the receipt's `watch_command` and keep working. The monitor wakes you when the turn ends.
+
+This page covers the receipt shapes, the `watch` line format, the JSON event stream, how a watch follows a thread on another machine, and how `idempotency_key` makes a retry safe. The full call list is in the [calls reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/sdk.md), and the monitor guide is in [monitors.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/monitors.md).
+
+## The short version
 
 | Field | Use |
 |---|---|
@@ -18,10 +24,619 @@ tool.monitor({ command: sent.watch_command, filter: "turn_ended|idle" })
 
 One monitor can follow every thread at once: `bun cli.ts watch --all`.
 
+## Calls that answer with a receipt
+
+Two calls hand back a receipt. `thread_send` answers with one directly, and `thread_create` answers with one under `prompt` when you pass a `prompt`.
+
+### thread_send request
+
+```json
+{
+  "thread": "fix-date",
+  "message": "Run the tests",
+  "delivery": "auto",
+  "expected_turn_id": "t0002",
+  "summary": "run tests",
+  "idempotency_key": "send-fix-date-1",
+  "all_scope": false
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | Id, name, alias, or `<device>/<whole id>`. |
+| `message` | string | yes | The prompt of a turn. At most 32768 bytes. |
+| `delivery` | `auto`, `steer`, `follow_up` | no | How the message reaches the thread. Default `auto`. |
+| `expected_turn_id` | string | no | The running turn the message is for. |
+| `summary` | string | no | A short label the turn is shown with. |
+| `idempotency_key` | string | no | A repeat with this key answers the first. |
+| `all_scope` | boolean | no | Reach every workspace's threads. |
+
+The `thread_create` parameters are listed in the [calls reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/sdk.md). The ones that matter here are `prompt`, which starts the first turn and produces a receipt, and `idempotency_key`.
+
+### Every answer is a result
+
+Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error }`. Nothing throws, except `events()`, which throws the refusal when the thread can't be found or followed.
+
+```json
+{ "kind": "error", "error": { "code": "idempotency_conflict", "message": "...", "next_action": "...", "details": {} } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | `ok` or `error` | yes | Which of the two shapes this is. |
+| `warning` | string | no | On an `ok`, for example when the local receipt cache wasn't updated. |
+| `error.code` | string | yes, on `error` | One of the codes in [Errors](#errors). |
+| `error.message` | string | yes, on `error` | What went wrong, in words. |
+| `error.next_action` | string | no | The call that fixes the problem. Act on it. |
+| `error.details` | object | no | Extra facts, such as `reason`, `link` or `prior_effect`. |
+
+These shapes are defined in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts).
+
+## Receipt shapes
+
+A receipt comes in three shapes, depending on where the thread lives.
+
+### Local receipt
+
+This is what `thread_send` and the `prompt` of a local create answer with.
+
+```json
+{
+  "kind": "ok",
+  "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6",
+  "turn_id": "t0002",
+  "delivery": "new_turn",
+  "result_path": "<state dir>/threads/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6/turns/t0002/result.json",
+  "events_path": "<state dir>/threads/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6/events.ndjson",
+  "watch_command": "OMO_HARNESS_STATE='<state dir>' bun '<skill>/scripts/cli.ts' watch 01a227d1-86a9-74fa-bb85-65d3b4ee1ed6 --from t0002",
+  "address": "<machine>/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6"
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | The thread's id. |
+| `turn_id` | string | yes | The turn this message started or joined. |
+| `delivery` | `new_turn`, `steer`, `follow_up`, `uncertain` | yes | `follow_up` means queued behind a running turn. `uncertain` is a steer that may or may not have reached the turn. |
+| `result_path` | string | yes | The turn's `result.json`, written once when the turn ends. |
+| `events_path` | string | yes | The thread's `events.ndjson`. |
+| `watch_command` | string | yes | A shell command for this machine that follows the turn. |
+| `transport` | `cli` | no | Marks an `omo` thread driven through the omo CLI. |
+| `address` | string | no | On a successful `thread_send`, the complete `<machine>/<whole-thread-id>`, usable as the next call's `thread`. Keyed send replays carry it too. |
+
+### Device receipt
+
+This is what a send to a thread on another machine answers with, and what `prompt` holds on a device create.
+
+```json
+{
+  "kind": "ok",
+  "device": "build-box",
+  "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6",
+  "turn_id": "t0001",
+  "delivery": "new_turn",
+  "remote_result_path": "<remote state dir>/threads/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6/turns/t0001/result.json",
+  "remote_events_path": "<remote state dir>/threads/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6/events.ndjson",
+  "watch_command": "OMO_HARNESS_STATE='<state_dir>' bun '<this skill>/scripts/cli.ts' watch 'build-box/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6' --from 't0001'"
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `device` | string | yes | The machine the thread runs on. |
+| `thread` | string | yes | The thread's id on that machine. |
+| `turn_id` | string | yes | The turn this message started or joined. |
+| `delivery` | `new_turn`, `steer`, `follow_up`, `uncertain` | yes | As in the local receipt. |
+| `remote_result_path` | string | yes | The turn's `result.json`, a file on that machine. |
+| `remote_events_path` | string | yes | The thread's `events.ndjson`, a file on that machine. |
+| `watch_command` | string | yes | A command for this machine. It follows the thread through the Link (the connection that carries every call to another machine, described below), so it needs no shell on the device. |
+
+The two paths name files on the device. A path monitor on your machine can never see them, so watch a device turn with `watch_command`.
+
+### Tools receipt
+
+This is what an `omo` thread created with `connect({ tools })` answers with. It has no runner or event log on this machine.
+
+```json
+{
+  "kind": "ok",
+  "transport": "tools",
+  "thread": "<receiver thread id>",
+  "device": "<relay device>",
+  "monitor": { "type": "rpc", "target": "<machine>/<thread>" },
+  "turn_id": "t0001",
+  "delivery": "new_turn"
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `transport` | `tools` | yes | Marks a thread driven through your thread tools. |
+| `thread` | string | yes | The receiver's bare thread id. |
+| `device` | string | yes | The relay device. |
+| `monitor.type` | `rpc` | yes | Arm the monitor by RPC, not by command. |
+| `monitor.target` | string | yes | The thread's address, which can be watched from another machine. |
+| `turn_id` | string | no | The turn, when known. |
+| `delivery` | string | no | How the message was delivered, when known. |
+
+Arm it with `tool.monitor({ description, type: "rpc", target: made.monitor.target })`. `events()` refuses such a thread with `unsupported`, and `watch --all` leaves it out.
+
+### Steer answers that aren't receipts
+
+A `thread_send` with `delivery: "steer"` can answer with a status instead of a receipt.
+
+```json
+{ "kind": "ok", "thread": "fix-date", "delivery": "steer", "status": "pending", "receipt_path": "<path>" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | The thread. |
+| `delivery` | `steer` | yes | The delivery you asked for. |
+| `status` | `pending` or `failed` | yes | `pending` means no runner settled the steer within 10 s. `failed` means the runner couldn't offer it. |
+| `reason` | string | with `failed` | Why the steer couldn't be offered. |
+| `receipt_path` | string | yes | Where its receipt appears. |
+
+## Flow: send and get woken
+
+<img className="block dark:hidden" src="/images/diagrams/receipts-light.svg" alt="receipts diagram" />
+<img className="hidden dark:block" src="/images/diagrams/receipts-dark.svg" alt="receipts diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant H as Host (SDK)
+    participant R as Runner
+    participant M as Monitor (watch)
+    C->>H: thread_send({ thread, message })
+    H->>R: queue turn t0002
+    H-->>C: receipt { turn_id, result_path, watch_command }
+    C->>M: tool.monitor({ command: watch_command, filter })
+    R-->>M: turn_started t0002 (via events.ndjson)
+    R-->>M: tool, assistant lines
+    R->>R: write turns/t0002/result.json
+    R-->>M: turn_ended t0002 success
+    M-->>C: wakes on turn_ended
+    M-->>C: idle, then exits
+    C->>H: thread_read({ thread })
+```
+
+</Accordion>
+
+## What watch prints
+
+On this machine a receipt's `watch_command` reads like this.
+
+```sh
+OMO_HARNESS_STATE='<state dir>' bun '<skill>/scripts/cli.ts' watch <thread id> --from <turn id>
+```
+
+`--from <turn>` prints that turn and every later one from their start. So a watch armed after the turn ended still prints its `turn_ended` and exits. Without `--follow` it exits after `idle`, once no runner holds the thread.
+
+Each line starts with the kind and the turn id. Text is folded to one line and cut at 200 characters, with `[cut N chars]` appended.
+
+```text
+turn_started t0001 <model>
+tool t0001 <tool name>
+assistant t0001 <answer text>
+steered t0001 <steer id>
+turn_ended t0001 <status> <response, or the error when there is one>
+idle
+```
+
+`<status>` is `success`, `error`, `canceled`, `interrupted` or `lost`. A `turn_ended` line is enough to know the turn is over. Read the thread for the full response, the structured output and the usage.
+
+The `description` field is required by the monitor tool, so always pass one.
+
+```js
+await tool.monitor({
+  description: "claude api-client turn",
+  command: receipt.watch_command,
+  filter: "^(turn_ended|idle)",
+})
+```
+
+### When a watch ends
+
+| How it ends | What it means | What to do |
+|---|---|---|
+| Exit after `idle` | The turn is over. | Read the thread, verify, and arm a new watch with the next receipt. |
+| Exit 1 with `not_found: ...` on stderr | The thread isn't in that state folder. | Check the `thread` value and the state folder. |
+| Device watch exits 1 with a refusal such as `device_unavailable: ...` | The link to the device dropped and couldn't be resumed. | Read the thread with `thread_read`. If that answers `device_unavailable`, the thread is kept and `devices()` shows the machine's state. |
+| `turn_ended` with `lost` | The runner died and couldn't recover the turn. | Send the message again. |
+
+## The JSON event stream
+
+`cli.ts events <thread> [--from-seq <n>] [--from-turn <turn>] [--replay] [--until-idle] [--cursor]` prints each event whole, one JSON object per line. In code, `harness.events({ thread, until_idle: true, from_turn })` yields the same values.
+
+### events request
+
+```json
+{ "thread": "api-client", "replay": false, "until_idle": true, "from_turn": "t0002", "from_seq": 12, "all_scope": false }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | The thread to follow. |
+| `replay` | boolean | no | Start from the thread's first event. |
+| `until_idle` | boolean | no | End with an `idle` event once no runner holds the thread. |
+| `from_turn` | string | no | Start at this turn. |
+| `from_seq` | number | no | Start at this event number. |
+| `all_scope` | boolean | no | Reach every workspace's threads. |
+| `signal` | AbortSignal | no | The consumer's own signal, not a call parameter. When it fires the stream ends and a waiting `next()` resolves done. |
+
+Without `replay`, `from_turn` or `from_seq`, a stream shows only turns still open when it was opened.
+
+### Event shapes
+
+Every event carries `seq`, `turn_id` and `at`, plus the fields of its kind.
+
+```json
+{ "kind": "turn_started", "seq": 3, "turn_id": "t0002", "at": "<time>", "model": "<model>" }
+{ "kind": "tool", "seq": 4, "turn_id": "t0002", "at": "<time>", "name": "bash", "content": "<input or output>", "failed": true }
+{ "kind": "assistant", "seq": 5, "turn_id": "t0002", "at": "<time>", "text": "<answer text>" }
+{ "kind": "steered", "seq": 6, "turn_id": "t0002", "at": "<time>", "steer_id": "<steer id>" }
+{ "kind": "turn_ended", "seq": 7, "turn_id": "t0002", "at": "<time>", "status": "success", "response": "<answer>", "error": "<error>" }
+{ "kind": "idle" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | string | yes | `turn_started`, `tool`, `assistant`, `steered`, `turn_ended` or `idle`. |
+| `seq` | number | yes, except `idle` | The event's number in the thread. |
+| `turn_id` | string | yes, except `idle` | The turn it belongs to. |
+| `at` | | yes, except `idle` | When the event happened. Types for the per-kind fields below aren't specified. |
+| `model` | | on `turn_started` | The model the turn runs with. |
+| `name` | | on `tool` | The tool's name. |
+| `content` | | on `tool` | The input at start, the output at end. |
+| `failed` | | no, on `tool` | Present when the tool call failed. |
+| `text` | | on `assistant` | The answer text gathered until a tool starts or the turn ends. |
+| `steer_id` | | on `steered` | The steer that went into the turn. |
+| `status` | | on `turn_ended` | `success`, `error`, `canceled`, `interrupted` or `lost`. |
+| `response` | | on `turn_ended` | The turn's answer. |
+| `error` | | no, on `turn_ended` | The error, when there is one. |
+
+`thinking`, `usage` and `notice` events stay in `events.ndjson` and aren't yielded. `eventLine(event)` renders the one-line form `watch` prints.
+
+### The cursor
+
+With `--cursor`, and always from `subscribe()`, the first value is a cursor.
+
+```json
+{ "kind": "cursor", "seq": 12 }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | `cursor` | yes | Marks the cursor. |
+| `seq` | number | yes | The last `seq` before the events that follow. Resume with `seq + 1`. |
+
+A caller that loses the stream resumes with `from_seq: seq + 1` and misses nothing.
+
+## Every thread at once
+
+```js
+await tool.monitor({
+  description: "all harness threads",
+  command: `bun ${process.env.HOME}/.agents/skills/omo-harness/scripts/cli.ts watch --all`,
+  filter: " turn_ended ",
+  persistent: true,
+})
+```
+
+Each line is `<thread name> <event line>`, and a device thread's name is `<device>/<name>`. The watch covers every thread of the state folder, including ones created after it started, and one subscription per open device thread this machine created.
+
+It never prints `idle` and never exits by itself. Stop it with `kill_bash` when the work is done. On SIGTERM or SIGINT it ends its device subscriptions before it exits.
+
+A device subscription that drops is started again at the next pointer change or rescan, from the `seq` it had reached. A subscription whose pipe dropped before the device reported its starting `seq` prints `<device>/<name> notice subscription dropped before its start was known, events in between may be missing; ...` and is started again the same way.
+
+## Watching a thread on another machine
+
+A device `watch_command` runs on your machine. It follows the thread through the Link, so it's the same command whether the device is reached over ssh, a pipe or the per-call route. The Link is described in [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md).
+
+On the pipe route a watch is a `subscribe` request, then `event` notifications from the host. The host sends only as many events as the caller has granted with `credit`. Every frame is one JSON-RPC 2.0 object per line, defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+
+### subscribe request
+
+```json
+{ "jsonrpc": "2.0", "id": 4, "method": "subscribe", "params": { "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6", "from_turn": "t0001", "until_idle": true, "selector": "exact" } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `jsonrpc` | `"2.0"` | yes | The JSON-RPC version. |
+| `id` | positive integer | yes | Increases on a pipe and is never reused. The subscription is known by this id. |
+| `method` | `subscribe` | yes | The request kind. |
+| `params.thread` | non-empty string | yes | The thread to follow. |
+| `params.from_seq` | integer, 0 or more | no | Start after this position. |
+| `params.from_turn` | string | no | Start at this turn. |
+| `params.replay` | boolean | no | Start from the first event. |
+| `params.until_idle` | boolean | no | End at `idle`. |
+| `params.all_scope` | boolean | no | Reach every workspace's threads. |
+| `params.selector` | `exact` or `bare` | no | Whether the thread is named by its whole id. |
+
+### subscribe reply
+
+```json
+{ "jsonrpc": "2.0", "id": 4, "result": { "sub": 4 } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | positive integer | yes | The request's id. |
+| `result.sub` | positive integer | yes | The subscription, which is the request's own id. |
+
+### credit notification
+
+```json
+{ "jsonrpc": "2.0", "method": "credit", "params": { "sub": 4, "n": 32 } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `method` | `credit` | yes | Sent by the caller, with no id. |
+| `params.sub` | positive integer | yes | The subscription. |
+| `params.n` | positive integer | yes | How many more events the host may send. |
+
+The caller opens with 64 and tops the window up when 32 are left. A consumer that stops reading holds back its own subscription and no other.
+
+### cancel notification
+
+```json
+{ "jsonrpc": "2.0", "method": "cancel", "params": { "id": 4 } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `method` | `cancel` | yes | Sent by the caller, with no id. |
+| `params.id` | positive integer | yes | The call or subscription to drop. |
+
+### event notification
+
+```json
+{ "jsonrpc": "2.0", "method": "event", "params": { "sub": 4, "event": { "kind": "cursor", "seq": 0 } } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `method` | `event` | yes | Sent by the host, with no id. |
+| `params.sub` | positive integer | yes | The subscription. |
+| `params.event` | object | yes | A cursor first, then the thread's events. |
+
+### end notification
+
+```json
+{ "jsonrpc": "2.0", "method": "end", "params": { "sub": 4, "error": { "code": "device_unavailable", "message": "...", "details": { "reason": "cursor_unknown" } } } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `method` | `end` | yes | Sent by the host, with no id. |
+| `params.sub` | positive integer | yes | The subscription that ended. |
+| `params.error` | object | no | An error body with `code`, `message`, `next_action?` and `details?`. Absent when the subscription ended normally. |
+
+### Flow: a device watch over a pipe
+
+<img className="block dark:hidden" src="/images/diagrams/receipts-2-light.svg" alt="receipts-2 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/receipts-2-dark.svg" alt="receipts-2 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant W as watch (caller)
+    participant L as Link (pipe)
+    participant S as cli.ts link serve (device)
+    W->>L: watch 'build-box/<thread>' --from t0001
+    L->>S: hello { versions: [1] }
+    S-->>L: { link: 1, ops, host_id, ... }
+    L->>S: subscribe { thread, from_turn, until_idle }
+    S-->>L: result { sub }
+    L->>S: credit { sub, n: 64 }
+    S-->>L: event { kind: cursor, seq }
+    S-->>L: event turn_started, tool, assistant
+    S-->>L: event turn_ended
+    S-->>L: event idle
+    S-->>L: end { sub }
+    L-->>W: lines printed, then exit
+```
+
+</Accordion>
+
+### Flow: a dropped pipe resumes
+
+<img className="block dark:hidden" src="/images/diagrams/receipts-3-light.svg" alt="receipts-3 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/receipts-3-dark.svg" alt="receipts-3 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant W as watch (caller)
+    participant L as Link
+    participant S as Host
+    S-->>L: event seq 4
+    L-->>W: seq 4 handed over
+    Note over L,S: pipe dies
+    L->>S: fresh pipe, subscribe { from_seq: 5 }
+    S-->>L: event { kind: cursor }
+    S-->>L: event seq 5
+    L-->>W: seq 5, no repeat, no gap
+```
+
+</Accordion>
+
+The first redial goes at once. If the subscription drops again before any new event arrives, each later redial waits twice as long as the one before, starting at one second. After five failed redials in a row, the subscription ends with `device_unavailable`.
+
+A pipe that died before the first cursor came back ends the subscription with `device_unavailable`, reason `cursor_unknown`, when the caller gave no `from_seq`, `from_turn` or `replay`.
+
+## The result file
+
+A local receipt's `result_path` is the turn's `result.json`, written once when the turn ends. A path monitor fires only for a file that appears after it's armed. If the turn ended first, it never fires.
+
+Arm it and read at once.
+
+```js
+await tool.monitor({ description: "agy hero turn", path: receipt.result_path })
+const now = await harness.thread_read({ thread: receipt.thread })
+// now.turn.status other than "queued" or "running" means the turn already ended: act on it now
+```
+
+## Waiting instead
+
+When there's truly nothing else to do, `thread_read({ thread, wait_ms })` waits up to `wait_ms` (at most 600000) for the thread's turns to end and then reads. The answer's `wait.ended` says whether they did.
+
+On a device reached over the per-call route the wait is a series of calls of at most 45 s each. On the pipe route it's one call.
+
 ## Where state lives
 
 The host keeps each thread in `~/.local/state/omo-harness/threads/<id>/`, with `events.ndjson` and `turns/<turn>/result.json`. Move it with `OMO_HARNESS_STATE`.
 
+Idempotency keys live beside the threads, one file per key in `<state_dir>/idempotency/<hash>.json`. Every watch form reads the thread's files (`events.ndjson`, the turn folders and the runner lock), so it works whatever process started the thread.
+
 ## Idempotency
 
 Mutating calls take `idempotency_key`. A repeat with the same key answers the first result. A repeat with the same key and different arguments fails with `idempotency_conflict`.
+
+A send repeated with the same key and arguments, after the first one returned or its process died, answers the first send's turn. Two sends with one key in flight at the same moment aren't merged, so retry only after the first call has ended.
+
+A write sent to another machine that was never answered isn't sent again. It answers `device_unavailable` with `details.reason: "delivery_unknown"` and `details.prior_effect: true`, and the call may have run there.
+
+### Flow: retrying a send whose answer was lost
+
+<img className="block dark:hidden" src="/images/diagrams/receipts-4-light.svg" alt="receipts-4 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/receipts-4-dark.svg" alt="receipts-4 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant L as Link
+    participant D as Device
+    C->>L: thread_send { idempotency_key: k }
+    L->>D: call thread_send
+    Note over L,D: pipe dies, no answer
+    L-->>C: device_unavailable, reason delivery_unknown
+    C->>L: thread_read { thread }
+    L->>D: call thread_read
+    D-->>C: thread view
+    C->>L: thread_send { idempotency_key: k, same arguments }
+    L->>D: call thread_send
+    D-->>C: the first send's receipt
+```
+
+</Accordion>
+
+For a lost `thread_create`, the error's `next_action` tells you to check `thread_list` on the original device and recover the receipt for that key. A missing thread in the list doesn't prove the create failed.
+
+## Errors
+
+These are the codes the calls on this page can return. Every error carries `message` and often `next_action`, which names the call that fixes the problem.
+
+| Code | When | Why | What to do |
+|---|---|---|---|
+| `invalid_arguments` | A send, create or events call | A parameter is missing, mistyped or unknown. | Fix the parameters and call again. |
+| `not_found` | Any call naming `thread`, or a `watch` | The `thread` value matched nothing in that state folder, or a qualified name isn't a whole id (`not_a_whole_id`). | Check the value and the state folder. Use `<device>/<whole id>` for another machine. |
+| `ambiguous_target` | Any call naming `thread` | The value matched several threads. | Use the whole id. |
+| `scope_denied` | Any call naming `thread` | The thread belongs to another workspace. | Pass `all_scope: true`. |
+| `message_too_large` | `thread_send`, `thread_create` with `prompt` | The message is over 32768 bytes. | Put the long text in a file and name the file. |
+| `idempotency_conflict` | A keyed send or create | The key was used before with other arguments. | Use a new key, or repeat with the first arguments. |
+| `expected_turn_mismatch` | `thread_send` with `expected_turn_id` | That id isn't the running turn. | Read the thread and send again. |
+| `unsupported` | A steer, `events()`, a link | The harness lacks steer, the thread is a tools `omo` thread with no event stream, the far end speaks another link version (`link_version`), or no `hc` or `ssh` can reach a machine. | Follow `next_action`, for example send `follow_up` instead of `steer`, or update the skill. |
+| `closed` | A send or watch | The thread is closing or archived. | Create a new thread. |
+| `driver_changed` | A send | The spec or driver file changed since the thread was created. | Restore the file or create a new thread. |
+| `device_unavailable` | A device send, read or watch | Another machine didn't answer. `details.reason` says why, for example `delivery_unknown` or `cursor_unknown`. | Read the thread before anything else. For `cursor_unknown`, subscribe again with `from_seq`, `from_turn` or `replay`. |
+
+Each `device_unavailable` reason and its fix is listed in the [Link reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md), section 6.
+
+## Versioning and compatibility
+
+
+
+This section matters when you attach an agent or link two machines. You can skip it if you only send and watch.
+
+FAP has two version numbers, one for the agent wire and one for the Link between machines.
+
+| Version field | Where | Value |
+|---|---|---|
+| `fap` in a spec file | `<id>.json` in a drivers folder | `1`. Any other value is rejected with `fap: must be 1`. |
+| `fap` in the `hello` frame | Host to agent | `1` |
+| `FAP_VERSION` | The agent's launch environment | `1` |
+| `versions` in the Link `hello` request | Caller to host | A non-empty list of positive integers, such as `[1]` |
+| `link` in the Link `hello` answer | Host to caller | `1` |
+
+The agent wire constant is `FAP_VERSION = 1` in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
+
+### Version negotiation
+
+On the Link, the caller sends `hello { versions: [1] }` before any other frame. A host that answers with another link version is refused as `unsupported` with reason `link_version`, and no call is sent. Update the skill on both machines.
+
+A skill from before the pipe route has no `link serve`, and the caller falls back to the per-call route for that machine. A call to an op the host's `hello` didn't list is refused as `unsupported` before anything is sent.
+
+### Unknown frames and fields
+
+The rules differ by side.
+
+| Wire | Unknown frame | Unknown field |
+|---|---|---|
+| Agent stdout | A line that isn't JSON is ignored. A frame of an unknown `type` changes nothing in the turn. | The host reads only the fields it names. |
+| Link (pipe route) | A line that reads as no frame is no frame. The host closes the pipe without dispatching it. | A frame that carries a key none of the frames has is no frame. |
+
+The Link also closes the pipe on an id that doesn't increase, a frame before `hello`, or a second `hello`.
+
+Receipt `watch_command` lines are for people and monitors. Match on the leading kind (`turn_ended`, `idle`), not on the rest of the line.
+
+## Worked example: send, watch, read
+
+This example runs a second turn in a local thread and gets woken when it ends. The calls come from [monitors.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/monitors.md) and the SDK in [sdk.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/sdk.md).
+
+```js
+const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
+const harness = connect()
+
+const receipt = await harness.thread_send({
+  thread: "api-client",
+  message: "Run the tests",
+  idempotency_key: "api-client-tests-1",
+})
+if (receipt.kind === "error") throw new Error(`${receipt.error.code}: ${receipt.error.next_action}`)
+
+await tool.monitor({
+  description: "claude api-client turn",
+  command: receipt.watch_command,
+  filter: "^(turn_ended|idle)",
+})
+```
+
+The monitor prints lines like these, then exits.
+
+```text
+turn_started t0002 <model>
+tool t0002 bash
+assistant t0002 All 42 tests pass.
+turn_ended t0002 success All 42 tests pass.
+idle
+```
+
+When it wakes you, read the thread for the full answer and the usage.
+
+```js
+const read = await harness.thread_read({ thread: receipt.thread })
+console.log(read.turn.status, read.turn.response, read.turn.usage)
+```
+
+If you'd rather consume events in code, the same turn comes through `events()`. A loop like this holds the eval cell, so prefer the monitor when you have other work.
+
+```js
+for await (const event of harness.events({ thread: "api-client", until_idle: true, from_turn: "t0002" })) {
+  if (event.kind === "turn_ended") console.log(event.status, event.response)
+}
+```
+
+The pipe frames behind a device watch are captured, one line per kind, in [frames.ndjson](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/fixtures/link/frames.ndjson).
+
+<Note>Planned. A relay pipe provider isn't built yet. `omo` threads ride the account relay today, and no `PipeProvider` carries their watches.</Note>

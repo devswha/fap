@@ -5,24 +5,30 @@ description: "Run coding agents in the background with one protocol"
 
 FAP, the For Agent Protocol, is the contract between a program that wants work done and the coding agent that does it.
 
-Most agent integrations assume a person is watching: an editor opens a session, streams the answer into a panel, and asks the user before each risky step. Orchestrators work differently. They start many agents at once, go do something else, and need to be woken when a turn ends. Some of those agents run on another machine.
+Most agent integrations assume a person is watching. An editor opens a session, streams the answer into a panel and asks the user before each risky step.
+
+Orchestrators work differently. They start many agents at once, go do something else and need to be woken when a turn ends. Some of those agents run on another machine.
 
 FAP is built for that second case.
 
 ## Two sides, one contract
 
-- A **caller** speaks thread calls: `thread_create`, `thread_send`, `thread_read`, `thread_interrupt`, `thread_close` and a few more. Every call answers `{ kind: "ok" }` or `{ kind: "error", error }` and nothing throws.
-- An **agent** speaks the agent wire: one JSON object per line on stdin and stdout. The host says `hello`, `prompt`, `steer` and `abort`; the agent answers with `ready`, `ack`, events, and a final `turn_ended`.
+A caller speaks thread calls such as `thread_create`, `thread_send`, `thread_read`, `thread_interrupt` and `thread_close`. Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`, and nothing throws.
+An agent speaks the agent wire, which is one JSON object per line on stdin and stdout. The host sends `hello`, `prompt`, `steer` and `abort`, and the agent answers with `ready`, `ack`, event frames and a final `turn_ended`. The frames are defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
 
-The host in between keeps threads, turns and an ordered event log, and it writes a receipt for every turn so callers wait on a file or a monitor instead of polling.
+The host sits between them. It keeps threads (one conversation with an agent), turns (one message and the agent's answer to it) and an ordered event log.
+
+Every `thread_create` with a `prompt` and every `thread_send` answers with a receipt. The receipt holds a `watch_command` you can arm as a monitor and a `result_path` (or `remote_result_path` on another machine) where the turn's `result.json` is written once. Callers wait on one of those instead of polling.
 
 ## Why not just ACP
 
-ACP already defines how a client talks to an agent, and FAP reuses its ideas freely. The difference is who sits on the other end. See [Related protocols](/get-started/related-protocols) for the full comparison and the coverage table that keeps it honest.
+ACP already defines how a client talks to an agent. FAP differs in who sits on the other end, which is a program that runs agents in the background rather than a person in an editor.
+
+The [Related protocols](/get-started/related-protocols) page has the full comparison and a coverage table that maps each ACP method to FAP.
 
 <CardGroup cols={2}>
-  <Card title="Architecture" icon="sitemap" href="/get-started/architecture">The three faces and the link.</Card>
+  <Card title="Architecture" icon="sitemap" href="/get-started/architecture">How the caller, host and agent fit together.</Card>
   <Card title="Protocol overview" icon="book" href="/protocol/overview">Calls, frames and lifecycles.</Card>
-  <Card title="Write an agent" icon="robot" href="/examples/minimal-agent">One file, about thirty lines.</Card>
+  <Card title="Write an agent" icon="robot" href="/examples/minimal-agent">A complete agent in one file.</Card>
   <Card title="Schema" icon="brackets-curly" href="/protocol/schema">Every op, generated from the registry.</Card>
 </CardGroup>

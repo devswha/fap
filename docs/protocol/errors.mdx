@@ -3,24 +3,380 @@ title: "Errors"
 description: "Error codes and what to do about them"
 ---
 
-An error answer is `{ kind: "error", error: { code, message, next_action?, details? } }`. Act on `next_action`: it names the call that fixes the problem.
+Every FAP call answers either `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`. A refusal comes back as a value rather than an exception, so check `kind` on every answer. The rare cases that do throw are listed below.
 
-| Code | Meaning |
-|---|---|
-| `invalid_arguments` | the input failed its schema |
-| `not_found` | no such thread, agent or device |
-| `ambiguous_target` | a prefix or name matched more than one thread |
-| `scope_denied` | the link's access level doesn't allow this op |
-| `alias_taken`, `name_conflict` | the name is in use by a live thread |
-| `model_not_found`, `model_ambiguous` | the model id didn't resolve to one model |
-| `thinking_level_unsupported` | the agent doesn't offer that reasoning level |
-| `message_too_large` | the message exceeds the limit |
-| `cursor_stale` | the event cursor is gone, replay instead |
-| `idempotency_conflict` | same key, different arguments |
-| `unsupported` | the agent can't do this (steer, fork, ...) |
-| `closed` | the thread is closed |
-| `harness_unavailable` | the agent isn't installed or failed to start |
-| `device_unavailable` | the machine didn't answer; the thread is kept |
-| `expected_turn_mismatch` | another turn came first |
-| `driver_changed` | the spec or driver file changed since the thread was created |
-| `writes_held` | writes are paused on this host |
+Act on `next_action`. It names the call that fixes the problem.
+
+This page covers the error answer, every error code, the pipe route's error frames, and how a failed call to another machine tells you whether it ran. For the calls themselves, see the [FAP reference](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md). For routes and frames between machines, see [link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md).
+
+## The error answer
+
+The shape is defined in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts). Here's a refusal from a call to another machine that didn't answer.
+
+```json
+{
+  "kind": "error",
+  "error": {
+    "code": "device_unavailable",
+    "message": "build-box did not answer the call.",
+    "next_action": "Check the machine with devices(), and install the skill there: device(\"build-box\").install().",
+    "details": {
+      "device": "build-box",
+      "link": { "phase": "unanswered", "route": "pipe" }
+    }
+  }
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | `"error"` | yes | Marks a refusal. A success has `kind: "ok"` instead. |
+| `error` | object | yes | The error body. |
+| `error.code` | string | yes | One of the codes in the table below. |
+| `error.message` | string | yes | A sentence for a human. |
+| `error.next_action` | string | no | The call that fixes the problem. |
+| `error.details` | object | no | Facts about this refusal. Which keys appear depends on the code. |
+
+A success can carry a `warning` string next to `kind: "ok"`. When a local receipt cache couldn't be written after the answer came back, the text starts with `Local receipt cache was not updated:`. On a refusal the same warning goes into `details.warning`.
+
+A call throws only for a corrupt state file or a bug. `events()` also throws: it throws the refusal when the thread can't be found or followed.
+
+### Common `details` keys
+
+These keys are the ones the sources name. Others may appear.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `details.device` | string | no | The machine the call was for. |
+| `details.link` | object | no | How far a call to another machine got: `{ phase, route }`. |
+| `details.link.phase` | string | no | `not_reached` (it can't have run) or `unanswered` (it may have run). |
+| `details.link.route` | string | no | `local`, `exec` or `pipe`. Absent when the call was refused before a route was chosen. |
+| `details.reason` | string | no | Why a link call failed, such as `delivery_unknown` or `hello_failed`. See [Link failure reasons](#link-failure-reasons). |
+| `details.output` | string | no | What the remote command or pipe printed (or the host's own error), trimmed to its last 400 characters. |
+| `details.prior_effect` | boolean | no | `true` when the call may already have changed something. |
+| `details.refusal` | string | no | The original code, when a refusal was turned into `device_unavailable` because the call may have run. |
+| `details.idempotency_key` | string | no | The key of the call, for recovering its receipt. |
+| `details.operation` | string | no | The op that failed, such as `thread_create`. |
+| `details.warning` | string | no | Says the local receipt cache wasn't updated after the answer came back. |
+| `details.held`, `details.holder`, `details.holders` | | no | For `writes_held`. Each holder is `{ thread, name, held }`. |
+| `details.supported` | | no | For `unsupported`: the values the harness does offer. |
+| `details.surfaces` | list | no | For `unsupported` on create: `[{ id, reason, next_action? }]` for every surface that can't run. |
+| `details.path`, `details.needs` | | no | For `invalid_arguments` on a `json_schema`: where the schema breaks the strict rules and what it needs. |
+| `details.op`, `details.host_revision` | | no | For an op the far machine's `hello` didn't list. `host_revision` is `null` when that skill reported none. |
+| `details.recorded_host_id`, `details.reported_host_id` | string | no | For `host_changed`: the id on record and the one the machine reports now. |
+
+## Error codes
+
+The full list lives in `ERROR_CODES` in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts).
+
+| Code | When | Why | What to do |
+|---|---|---|---|
+| `invalid_arguments` | The input failed its schema. | A parameter is missing, mistyped or unknown. `thread_create` with `device` is also refused here, as are an empty `writes` entry and a `json_schema` that breaks the strict rules. | Fix the parameters. `thread_create` without `harness` lists the harness ids it takes. |
+| `not_found` | No thread, agent or device matches. | The `thread` value matched nothing. A qualified name, alias or prefix answers `not_found` with `not_a_whole_id` before the machine is asked. | Check the value, or use `<device>/<whole-id>`. |
+| `ambiguous_target` | A prefix or name matched more than one thread. | Several threads share that prefix or name. | Use a longer prefix or the whole id. |
+| `scope_denied` | The thread belongs to another workspace. | A client sees its own workspace's threads by default. | Pass `all_scope: true`. |
+| `alias_taken`, `name_conflict` | The name or alias is in use. | A live thread already holds it. | Pick another name, or close the other thread. |
+| `model_not_found`, `model_ambiguous` | The model id didn't resolve to one model. | Model resolution failed. | Pick an id from `models({ harness })`. |
+| `thinking_level_unsupported` | The agent doesn't offer that reasoning level. | Model resolution failed. | Use a level the harness lists. |
+| `message_too_large` | A message is over 32768 bytes. | That's the message limit. | Put the long text in a file and name the file. |
+| `cursor_stale` | The cursor doesn't point into the transcript. | The cursor you passed isn't valid for this thread's transcript. | Read the thread again without that cursor. |
+| `idempotency_conflict` | Same key, different arguments. | The key was used before with other arguments. | Use a new key, or repeat the first call's arguments. |
+| `unsupported` | The agent or route can't do this. | The harness lacks a preset, level, steer, fork, a model list or an event stream, or there's no `hc` or `ssh` to reach a machine. Link reasons such as `no_pipe` also land here. | Read `details` for the harness, the wanted value and `supported`. For steer, send `follow_up` or interrupt first. |
+| `closed` | The thread is closed. | The thread is closing or archived. | Create a new thread. |
+| `harness_unavailable` | The agent can't run. | Its binary isn't on that machine, or its model list failed. | Install the agent, then check `harnesses()`. |
+| `device_unavailable` | Another machine, or the relay, didn't answer. | The link failed, or a call that changes something may have run. The thread or pointer is kept. | Follow `next_action`. Read `details.link` and `details.reason`, then [Link failure reasons](#link-failure-reasons). |
+| `expected_turn_mismatch` | Another turn came first. | `expected_turn_id` isn't the running turn. | Read the thread and send again. |
+| `driver_changed` | The spec or driver file changed or vanished since the thread was created. | The thread is pinned to the driver it started with. | Restore the file or create a new thread. |
+| `writes_held` | Writes are held. | A live thread under the same state folder already writes a resource the create names in `writes`. | Wait for that thread to close, or name other resources. `details` names the holders. |
+
+## Link failure reasons
+
+A call to another machine that fails says how far it got, because that decides whether you can send it again. The logic lives in [outcome.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/outcome.ts).
+
+A `not_reached` call can't have run. An `unanswered` call was sent and no whole answer came back, so it may have run.
+
+| `details.reason` | Code | What happened | What to do |
+|---|---|---|---|
+| `delivery_unknown` | `device_unavailable` | A call that changes something was sent and never answered. It may have run. | Read the thread (`thread_read`, or `thread_list` for a create) before anything else. A repeat with the same `idempotency_key` and arguments answers the first call's result. |
+| `hello_failed` | `device_unavailable` | The far end didn't answer `hello`. Nothing was sent. | Check the machine with `devices()`, update it with `device(name).install()`, call again. |
+| `link_serve_missing` | `unsupported` | The skill there has no `link serve` and the per-call route may not serve it. Nothing was sent. | `device(name).install()`, then call again. |
+| `no_pipe` | `unsupported` | `OMO_HARNESS_LINK=pipe` is set and no pipe can be held. Nothing was sent. | Pass a provider to `connect({ pipes })`, configure `links.json`, use ssh, or unset `OMO_HARNESS_LINK`. |
+| `link_version` | `unsupported` | The far end speaks another link version. Nothing was sent. | Update the skill on both machines. |
+| `links_invalid`, `program_missing` | `unsupported` | `links.json` can't be read for that machine, or its program isn't on `PATH`. Nothing was sent. | Fix the entry, or install the program. |
+| `not_served` | `device_unavailable` | A provider passed to `connect({ pipes })` serves nothing for that machine. Nothing was sent. | Pass one that serves it. |
+| `env_not_private` | `unsupported` | A client made with `connect({ env })` met a pipe that isn't private. Nothing was sent. | Connect without `env` for that machine, or use a private pipe. |
+| `host_changed` | `device_unavailable` | Another machine answers to that name. Nothing was sent. | Confirm the machine, remove `<state_dir>/links/<device>.json`, call again. |
+| `cursor_unknown` | `device_unavailable` | A subscription was lost before its start came back, and it named no start of its own. | Subscribe again with `from_seq`, `from_turn` or `replay`. |
+| `aborted` | `device_unavailable` | The caller's signal, or its client's `close()`, stopped the call. | A change stopped after its line went out is answered as `delivery_unknown`. |
+| `link_closed` | `device_unavailable` | The link was closed before the call was sent. Nothing was sent. | Call again through an open link. Its route is chosen again. |
+
+A read whose answer was lost on the pipe route is sent once more on a fresh pipe. A write is never sent twice, and the per-call route sends nothing again.
+
+When a refusal may follow a prior effect, the SDK rewrites `next_action` for you. For a `thread_create` with an `idempotency_key`, it tells you to check `thread_list` on the original device for that key, and says that a missing thread doesn't prove the create failed. For a fork it can't confirm, it tells you not to fork again.
+
+### Flow: a write whose answer is lost
+
+<img className="block dark:hidden" src="/images/diagrams/errors-light.svg" alt="errors diagram" />
+<img className="hidden dark:block" src="/images/diagrams/errors-dark.svg" alt="errors diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant L as Link (pipe)
+    participant H as Host (link serve)
+    C->>L: thread_send(...)
+    L->>H: {"method":"call","params":{"op":"thread_send",...}}
+    H--xL: pipe ends before the reply
+    L-->>C: kind error, device_unavailable, reason delivery_unknown, prior_effect true
+    C->>L: thread_read({ thread })
+    L->>H: call thread_read (fresh pipe)
+    H-->>L: result
+    L-->>C: kind ok, the turn as it stands
+```
+
+</Accordion>
+
+### Flow: a read whose answer is lost
+
+<img className="block dark:hidden" src="/images/diagrams/errors-2-light.svg" alt="errors-2 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/errors-2-dark.svg" alt="errors-2 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant L as Link (pipe)
+    participant H1 as Host (old pipe)
+    participant H2 as Host (fresh pipe)
+    C->>L: thread_read({ thread })
+    L->>H1: call thread_read
+    H1--xL: pipe ends, phase unanswered
+    L->>H2: hello, then call thread_read once more
+    H2-->>L: result
+    L-->>C: kind ok
+```
+
+</Accordion>
+
+## Errors on the pipe frames
+
+The pipe route speaks JSON-RPC 2.0, one object per line. Its frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+
+A call's refusal travels inside a normal `result`, as the call's own `{ kind: "error", error }` answer. A JSON-RPC `error` reply is used only when the request itself failed on the host.
+
+### Error reply
+
+```json
+{ "jsonrpc": "2.0", "id": 7, "error": { "code": 2, "message": "not dispatched" } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `jsonrpc` | `"2.0"` | yes | The JSON-RPC version. |
+| `id` | number | yes | The id of the request this answers, a positive integer. |
+| `error.code` | number | yes | `1` (`failed`): the request failed on the host with an error of its own. `2` (`not_dispatched`): the host had said goodbye and ran none of it. |
+| `error.message` | string | yes | What went wrong. |
+| `error.data` | object | no | More facts, when the host has them. |
+
+The message text in the example is illustrative. A request answered with code 2 never ran, so the caller sends it once more on a fresh pipe, write or read. An op that fails on the host with code 1 answers that call alone as `device_unavailable`, with the error in `details.output`, and the pipe keeps serving.
+
+### Subscription end with an error
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "end",
+  "params": {
+    "sub": 3,
+    "error": { "code": "not_found", "message": "No thread matches api-client." }
+  }
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `jsonrpc` | `"2.0"` | yes | The JSON-RPC version. |
+| `method` | `"end"` | yes | The host's notification that a subscription is over. |
+| `params.sub` | number | yes | The subscription, known by the id of its `subscribe` request. |
+| `params.error` | object | no | An error body with `code`, `message`, `next_action?` and `details?`. Absent when the stream simply ended. |
+
+The `code` in an `end` must be one of the codes above. The caller doesn't accept an `end` with an unknown code or extra keys as a valid frame.
+
+<img className="block dark:hidden" src="/images/diagrams/errors-3-light.svg" alt="errors-3 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/errors-3-dark.svg" alt="errors-3 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant H as Host
+    C->>H: {"id":3,"method":"subscribe","params":{"thread":"..."}}
+    H-->>C: {"id":3,"result":{"sub":3}}
+    H-->>C: event {"sub":3,"event":{"kind":"cursor","seq":0}}
+    H-->>C: end {"sub":3,"error":{"code":...,"message":...}}
+```
+
+</Accordion>
+
+## Errors at the agent wire
+
+An agent attached over FAP doesn't send error codes. It reports trouble in frames, which the host turns into turn results. The frames are defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts) and read in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts).
+
+### Rejected prompt
+
+```json
+{ "type": "ack", "id": "p1", "status": "rejected", "reason": "busy" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | `"ack"` | yes | Answers a `prompt` or `steer`. |
+| `id` | string | yes | The `id` of the frame it answers. |
+| `status` | string | yes | For a prompt: `active`, `queued` or `rejected`. For a steer: `applied` or `not_applied`. |
+| `reason` | string | no | Why a prompt was rejected. Without it the host uses `ack status <status>`. |
+
+The `reason` text in the example is illustrative. Any prompt status other than `active` or `queued` counts as a rejection, and any steer status other than `applied` counts as `not_applied`.
+
+### Failed turn
+
+```json
+{ "type": "turn_ended", "status": "error", "error": "the model call failed" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | `"turn_ended"` | yes | The last frame of every turn. |
+| `status` | string | yes | `success`, `error`, `canceled` or `interrupted`. |
+| `response` | string | no | The turn's answer. Without it, the answer is the turn's `assistant` texts joined in order. |
+| `error` | string | no | What went wrong. |
+
+A `turn_ended` with a status outside that list ends the turn as `error`, with the message `the agent ended the turn with status <status>`. The turn status then reaches the caller through `thread_read` and the `turn_ended` event, not as an error code.
+
+A failed `tool_end` (`failed: true`) counts in the turn's `failures`. It doesn't fail the turn.
+
+A spec file that won't load isn't an error answer either. It shows up under `rejected` in `harnesses()`, with a reason naming the field, such as `fap: must be 1` or `wire: one of fap, terminal`.
+
+<img className="block dark:hidden" src="/images/diagrams/errors-4-light.svg" alt="errors-4 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/errors-4-dark.svg" alt="errors-4 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant A as Agent
+    H->>A: {"type":"hello","id":"h1","fap":1}
+    A-->>H: {"type":"ready","id":"h1"}
+    H->>A: {"type":"prompt","id":"p1","turn_id":"t0001","message":"..."}
+    A-->>H: {"type":"ack","id":"p1","status":"active"}
+    A-->>H: {"type":"turn_ended","status":"error","error":"..."}
+    Note over H: turn t0001 ends with status error and turn.error set
+```
+
+</Accordion>
+
+A terminal agent run through the bridge fails the same way. The bridge checks the terminal when a runner starts, so a refusal never fails `thread_create`. The thread exists and its turn ends `error`, with the reason after `the harness exited with code 1 before it was ready:`.
+
+## Versioning and compatibility
+
+There are two version fields, one per wire.
+
+| Wire | Version field | Current value |
+|---|---|---|
+| Agent wire | `fap` in the `hello` frame and in the spec file, and `FAP_VERSION` in the launch environment | `1` |
+| Link (pipe route) | `versions` in the caller's `hello` params, and `link` in the host's `hello` answer | `1` |
+
+On the agent wire, a spec whose `fap` isn't `1` is rejected with `fap: must be 1`. A stdout line that isn't JSON is ignored, and a frame whose `type` the host doesn't know is ignored too.
+
+On the pipe route, the caller sends `{ versions: [1] }` and the host answers with its `link` version. A host that offers only another version is refused as `unsupported` with reason `link_version`, and no call is sent.
+
+The pipe route is strict about unknown input. A line that doesn't parse as a known frame, or carries a key no frame defines, is rejected. The host closes the pipe without dispatching it on such a line, on an id that doesn't increase, on a frame before `hello`, or on a second `hello`.
+
+A skill from before the pipe route has no `link serve`. The caller falls back to the per-call route and records `old_skill`, unless `OMO_HARNESS_LINK=pipe` is set, in which case it's `unsupported` with `link_serve_missing`.
+
+<Note>Planned. One release before the older-skill fallback is removed, it becomes the `link_serve_missing` refusal for every caller.</Note>
+
+A skill from before the handshake answers `hello` with `unsupported` and `next_action: device("<name>").install()`. An op the far `hello` didn't list is refused as `unsupported` with `details.op` and `details.host_revision`, before anything is sent.
+
+## Worked example
+
+This example follows section 2 of [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md). It creates a thread on another machine and handles a refusal the way the error answer is meant to be used.
+
+```js
+const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
+const harness = connect()
+const far = harness.device("build-box")
+
+const made = await far.thread_create({
+  harness: "agy",
+  prompt: "Reply with: pong",
+  idempotency_key: "pong-check-1",
+})
+
+if (made.kind === "error") {
+  const { code, message, next_action, details } = made.error
+  if (code === "device_unavailable" && details?.prior_effect === true) {
+    // The create may have run. Don't create again: follow next_action,
+    // which points at thread_list and the receipt for this idempotency_key.
+  }
+  throw new Error(`${code}: ${message} ${next_action ?? ""}`)
+}
+
+const read = await harness.thread_read({ thread: made.thread.thread, wait_ms: 120_000 })
+```
+
+If the pipe ended after the create went out, the answer looks like this. The `next_action` text comes from `recoveryAction` in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts).
+
+```json
+{
+  "kind": "error",
+  "error": {
+    "code": "device_unavailable",
+    "message": "build-box did not answer the call.",
+    "next_action": "Check thread_list on the original device and recover the receipt for idempotency_key \"pong-check-1\". If the thread is listed, read it by its whole ID. Its absence does not prove the create failed.",
+    "details": {
+      "device": "build-box",
+      "link": { "phase": "unanswered", "route": "pipe" },
+      "operation": "thread_create",
+      "idempotency_key": "pong-check-1",
+      "prior_effect": true,
+      "reason": "delivery_unknown"
+    }
+  }
+}
+```
+
+<img className="block dark:hidden" src="/images/diagrams/errors-5-light.svg" alt="errors-5 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/errors-5-dark.svg" alt="errors-5 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant S as Script
+    participant D as device("build-box")
+    participant H as build-box
+    S->>D: thread_create({ harness, prompt, idempotency_key })
+    D->>H: call thread_create
+    H--xD: no answer before the pipe ends
+    D-->>S: device_unavailable, delivery_unknown, prior_effect true
+    S->>D: thread_list()
+    D->>H: call thread_list
+    H-->>D: threads
+    D-->>S: kind ok, the thread is listed or not
+```
+
+</Accordion>
+
+From a shell, `cli.ts call` prints the same kind of answer as JSON. Add `idempotency_key` to the input to get the same `next_action`:
+
+```sh
+echo '{"harness":"agy","prompt":"Reply with: pong"}' |
+  bun ~/.agents/skills/omo-harness/scripts/cli.ts call thread_create --device build-box
+```
+
+`cli.ts thread <verb>` prints a refusal as `error: <code>: <message>` and exits 1. An MCP tool returns it with `isError: true`.

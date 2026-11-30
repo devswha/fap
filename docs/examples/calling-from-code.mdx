@@ -3,6 +3,8 @@ title: "Calling from code"
 description: "Run, wait, steer and close a thread"
 ---
 
+This example creates a thread, waits for its first turn, sends a follow-up, steers it, follows its events and closes it. Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }` and doesn't throw. The calls are described in [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md).
+
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
 const fap = connect()
@@ -14,24 +16,25 @@ const made = await fap.thread_create({
   permission_preset: "accept-edits",
   idempotency_key: "refactor-dates-1",
 })
-if (made.kind === "error") throw new Error(`${made.error.code}: ${made.error.next_action}`)
+if (made.kind === "error") throw new Error(`${made.error.code}: ${made.error.message} ${made.error.next_action ?? ""}`)
 
-// Wait on the receipt, not a sleep loop.
+// thread_read waits up to wait_ms (at most 600000) for the turn to end, so no sleep loop is needed.
 const read = await fap.thread_read({ thread: "refactor-dates", wait_ms: 600_000 })
 console.log(read.turn.status, read.turn.response)
 
-// Next turn, then a correction while it runs.
+// Start the next turn, then steer it while it runs. Steer needs a harness that supports it; otherwise the call answers unsupported.
 await fap.thread_send({ thread: "refactor-dates", message: "Now update the imports." })
 await fap.thread_send({ thread: "refactor-dates", message: "Skip the generated files.", delivery: "steer" })
 
+// events() yields the thread's stored events and, with until_idle, ends once no runner holds the thread.
 for await (const ev of fap.events({ thread: "refactor-dates", until_idle: true })) {
-  if (ev.type === "tool_end" && ev.failed) console.warn("tool failed", ev.id)
+  if (ev.kind === "tool" && ev.failed) console.warn("tool failed", ev.name)
 }
 
 await fap.thread_close({ thread: "refactor-dates" })
 ```
 
-The same thing from a shell:
+From a shell, `cli.ts call` takes a call's parameters as JSON on stdin and prints the JSON answer. This one only creates a thread:
 
 ```sh
 echo '{"harness":"claude","prompt":"Summarize README.md"}' |

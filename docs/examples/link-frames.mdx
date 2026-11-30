@@ -3,7 +3,13 @@ title: "Link frames"
 description: "A pipe session, line by line"
 ---
 
-What a caller and a far host exchange on the pipe route for one call and one subscription. One JSON object per line.
+This page shows what a caller and the host on another machine send each other over the pipe route, the route that keeps one pipe open to that machine. The example covers one call and one subscription.
+
+The pipe route is one long-lived pipe to `cli.ts link serve` on that machine. Every frame is a JSON-RPC 2.0 object on its own line, as defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+
+The caller opens with `hello`. It then grants 64 events of `credit` to its subscription. A line without an `id` is a notification and gets no reply.
+
+The subscription's first event is always a `cursor`, and the host closes the subscription with `end`.
 
 ```jsonl
 {"jsonrpc":"2.0","id":1,"method":"hello","params":{"versions":[1]}}
@@ -14,11 +20,12 @@ What a caller and a far host exchange on the pipe route for one call and one sub
 {"jsonrpc":"2.0","id":3,"result":{"sub":3}}
 {"jsonrpc":"2.0","method":"credit","params":{"sub":3,"n":64}}
 {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"cursor","seq":0}}}
-{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":1,"type":"assistant","text":"echo: hi"}}}
-{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":2,"type":"turn_ended","status":"success"}}}
+{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":1,"turn_id":"t0001","at":"2025-01-01T00:00:00Z","kind":"assistant","text":"echo: hi"}}}
+{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":2,"turn_id":"t0001","at":"2025-01-01T00:00:01Z","kind":"turn_ended","status":"success","response":"echo: hi"}}}
+{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":3,"turn_id":"t0001","at":"2025-01-01T00:00:01Z","kind":"idle"}}}
 {"jsonrpc":"2.0","method":"end","params":{"sub":3}}
 {"jsonrpc":"2.0","id":4,"method":"close","params":{}}
 {"jsonrpc":"2.0","id":4,"result":{}}
 ```
 
-The values are illustrative. The reference fixture with every frame kind, error reply included, is [`scripts/tests/fixtures/link/frames.ndjson`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/fixtures/link/frames.ndjson).
+The values are illustrative. You'll find a line of every frame kind, error reply included, in [`frames.ndjson`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/fixtures/link/frames.ndjson).

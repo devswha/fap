@@ -9,19 +9,23 @@ The [Agent Client Protocol](https://agentclientprotocol.com) connects a code edi
 
 | | ACP | FAP |
 |---|---|---|
-| Other side | an editor with a user | an orchestrator, script or another agent |
-| Unit | session | thread with numbered turns |
-| Waiting | streamed updates | receipts, monitors and an ordered event log |
-| Transport | stdio | stdio for agents, a link with several routes between machines |
-| Multiple machines | not in scope yet | built in, addressed as `<device>/<thread>` |
+| Other side | an editor with a person driving it | a program, script or another agent |
+| Unit of work | session | thread with numbered turns (`t0001`, ...) |
+| Waiting | not compared here | receipts, monitors and an ordered event log |
+| Transport | not covered here | stdio for agents, and a Link for calls, with a local route on this machine and a per-call or pipe route to another machine |
+| Multiple machines | not covered here | built in, addressed as `<device>/<whole-id>` |
 
-### Coverage table
+### How much of ACP FAP covers
 
-The reference implementation extracts every stable ACP schema row (methods, notifications, capabilities, content kinds) and gives each one a FAP verdict: a call, an event, a host behaviour, or a planned slice. CI fails on a blank stable row. Today's count is [198 stable rows](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/coverage-acp.md): 12 map to a call, 7 to an event, 6 to host behaviour, and 173 are planned.
+A generated table lists every method, notification, content block and capability field of the ACP schema, stable and unstable.
 
-<Note>**Planned.** Slice A3, one generic ACP wire so any ACP agent attaches with a spec file. Slice A4, new calls for the empty rows. Slice A8, an ACP agent face, proved by a round trip: an ACP agent attached to FAP and exported back as ACP must produce the same transcript at both ends.</Note>
+Each row names the FAP call, event or host behaviour that covers it, or the planned piece of work (slice) that will add it. Running `bun coverage/acp.ts --check` in `scripts/` fails on any row without a valid verdict. The counts are on the first line of [coverage-acp.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/coverage-acp.md).
+
+<Note>Planned. Some ACP features aren't covered yet. Their rows in the coverage table name the slice that plans them.</Note>
 
 
 ## MCP
 
-MCP gives an agent tools. FAP runs the agent. They meet in two places: a FAP host can expose its calls as an MCP server so any MCP client can start threads, and an agent attached over FAP can use whatever MCP servers it likes.
+MCP gives an agent tools. FAP runs the agent.
+
+The FAP calls are also served as an MCP server (`cli.ts mcp`). It's built from the same op registry as the SDK and the command line, as [sdk.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/sdk.md) describes.

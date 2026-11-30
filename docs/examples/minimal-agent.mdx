@@ -3,7 +3,9 @@ title: "A minimal agent"
 description: "A complete FAP agent in one file"
 ---
 
-The reference repo tests its generic FAP driver against an agent written the way a third party would write one: it imports nothing from the host and speaks only the wire. Below is its core, trimmed of the conformance-kit hooks. Full file: [`scripts/tests/support/fake-fap.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts).
+FAP is the line protocol an agent speaks on stdin and stdout so a host can run it in the background. The reference repo tests its generic FAP driver against an agent that speaks only that wire, the way a third party would write one. Below is its core, with the test hooks for the conformance kit (covered at the end of this page) removed.
+
+The full file is [`scripts/tests/support/fake-fap.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts). It also imports the kit's protocol module by a repo-relative path, so a copy placed outside the repo fails on every launch. The section below shows how to import it instead.
 
 ```ts
 #!/usr/bin/env bun
@@ -57,16 +59,24 @@ for await (const line of console) {
 }
 ```
 
-Things to notice:
+The host sends `hello`, `prompt`, `steer` and `abort` frames, one JSON object per line. Every turn ends with a `turn_ended` frame. A few more things to notice:
 
 - stdout carries frames only. Logging goes to stderr.
-- The `session` frame is what lets the next process resume this conversation through `FAP_SESSION`.
-- Unknown frames get a `notice`, never a crash, so a newer host can talk to an older agent.
+- The `session` frame lets the next process resume this conversation. That process gets the id back as `FAP_SESSION`, plus `FAP_SESSION_FILE` if the frame carried a `file`. Storing the conversation under that id is the agent's job.
+- Unknown frames get a `notice` instead of a crash.
 
 ## Check it
 
+The conformance kit checks a driver's mechanics: resume, interrupt, steer and recovery after a crash. It needs test hooks that a real agent doesn't have, so it runs against a stand-in: a small fake agent you write that speaks FAP and also implements the kit's protocol in [`scripts/src/conformance/protocol.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/conformance/protocol.ts).
+
+Your stand-in speaks FAP and also records its facts to the file in `HARNESS_KIT_RECORD`. It honors `HARNESS_KIT_MODE` and `HARNESS_KIT_HOLD` too.
+
+Import the kit's protocol module from the absolute path in `HARNESS_KIT_PROTOCOL`. The kit runs the file directly, so it needs a `#!/usr/bin/env bun` shebang and execute permission (`chmod +x my-stand-in.ts`).
+
 ```sh
-bun ~/.agents/skills/omo-harness/scripts/conformance.ts --driver my-agent.json --binary my-agent.ts
+bun ~/.agents/skills/omo-harness/scripts/conformance.ts --driver my-agent.json --binary my-stand-in.ts
 ```
 
-The kit prints one line per clause (`pass`, `fail` or `not_claimed`) and exits 1 on any failure.
+`--binary` replaces the first word of the spec's `command`, and the remaining words are still passed as its arguments. The kit prints one line per clause (C01 to C15), each `pass`, `fail` or `not_claimed`, and exits 1 on any `fail`.
+
+A clause the spec doesn't claim reads `not_claimed`, for example steer without `"steer": true`.

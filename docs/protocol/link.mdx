@@ -3,56 +3,532 @@ title: "Other machines"
 description: "The link and its routes"
 ---
 
-A caller reaches another machine with `device(name)`, which returns the same calls run there. Its threads are then addressed as `<device>/<thread>`.
+A call to another machine crosses a Link. To reach one, call `device(name)`; it returns a client with the same calls, run on that machine. Its threads are then addressed as `<device>/<thread>`.
 
 ```js
 const far = fap.device("build-box")
 const made = await far.thread_create({ harness: "codex", prompt: "Run the full suite" })
 ```
 
+A qualified address like `build-box/<thread>` needs the whole thread UUID. A bare selector, with no device in front, also accepts a unique prefix or a name.
+
 ## A link is four functions
+
+Every call a client makes crosses a Link, including a call on this machine. The type is defined in [link.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/link.ts).
 
 ```ts
 type Link = {
-  hello(): Promise<Hello>
+  hello(): Promise<Hello | { legacy: true }>
   call(op: string, params: Json, limits?: { signal?: AbortSignal }): Promise<Result<Json>>
-  subscribe(params: { thread: string; from_seq?: number; replay?: boolean; until_idle?: boolean }): AsyncIterable<Delivered>
+  subscribe(params: { thread: string; from_seq?: number; from_turn?: string; replay?: boolean; until_idle?: boolean; signal?: AbortSignal }): AsyncIterable<Delivered>
   close(): Promise<void>
 }
 ```
 
-Source: [`scripts/src/link/link.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/link.ts).
+A caller never holds a Link directly. `connect()` and `device(name)` pick one for each call.
+
+`subscribe` yields a cursor `{ kind: "cursor", seq }` first, then the thread's events. Events start after that `seq`, so a caller that loses the stream can resume with `from_seq: seq + 1`.
+
+After `close()`, every later call, `hello` and subscription on that link is refused with `device_unavailable`, reason `link_closed`, phase `not_reached`. Nothing more is sent.
 
 ## Routes
 
 | Route | Reaches | Carries a call as |
 |---|---|---|
 | local | this machine | a function call in this process |
-| per-call | another machine over ssh or a terminal multiplexer | one remote command per call, JSON on stdin and stdout |
-| pipe | another machine over ssh, a configured command, or a provider passed to `connect({ pipes })` | one long-lived JSON-RPC pipe per caller and machine |
+| per-call (`exec`) | another machine over ssh or a terminal multiplexer | one remote command per call, with the JSON on stdin and the answer on stdout. A stream is a chain of short reads over the multiplexer, or one live stream over ssh |
+| pipe | another machine over ssh, a command in `~/.config/omo-harness/links.json`, or a provider passed to `connect({ pipes })` | one long-lived JSON-RPC pipe per caller and machine, to `cli.ts link serve` there |
 
-The route is chosen per caller before its first call to a machine and held for ten minutes. Every route answers the same; conformance clause L22 runs one call sequence on all three and compares the answers.
+The route is chosen per caller before its first call to a machine and held for ten minutes.
+
+Every route answers the same. Clause L22 of the link conformance kit runs one call sequence on all three routes and compares the answers once `details.link` is dropped.
+
+The choice follows this order, as described in [references/link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md). ssh is the transport when `OMO_HARNESS_TRANSPORT=ssh` is set, or when `ssh` is on `PATH` and the terminal multiplexer isn't.
+
+| Step | Condition | Route |
+|---|---|---|
+| 1 | `OMO_HARNESS_LINK=exec` | per-call |
+| 2 | a provider passed to `connect({ pipes })` answers for the machine | pipe |
+| 3 | `links.json` names a command for the machine | pipe |
+| 4 | ssh is the transport | pipe over ssh |
+| 5 | none of the above | per-call over the terminal multiplexer, or `unsupported` with reason `no_pipe` under `OMO_HARNESS_LINK=pipe` |
+
+A pipe is chosen by opening it and asking `hello`. A valid answer selects it, and any other failure to open the pipe fails the call without trying another route.
+
+<img className="block dark:hidden" src="/images/diagrams/link-light.svg" alt="link diagram" />
+<img className="hidden dark:block" src="/images/diagrams/link-dark.svg" alt="link diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+  participant C as Caller
+  participant S as Route selection
+  participant H as Host (link serve)
+  C->>S: first call to build-box
+  S->>S: check OMO_HARNESS_LINK, pipes, links.json, ssh
+  S->>H: open pipe
+  S->>H: hello { versions: [1] }
+  alt valid hello answer
+    H-->>S: { link: 1, ops, access, preset_ceiling, host_id }
+    S-->>C: pipe route held for ten minutes
+  else usage on stderr, exit 2, empty stdout (old skill)
+    S-->>C: per-call route, old_skill recorded
+  else any other failure
+    S-->>C: device_unavailable, call fails, no other route tried
+  end
+```
+
+</Accordion>
 
 ## Pipe frames
 
-JSON-RPC 2.0, one object per line.
+The pipe route speaks JSON-RPC 2.0, one object per line. The frames are defined in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
 
 | Frame | Sent by | Params | Answer |
 |---|---|---|---|
-| `hello` | caller | `{ versions: [1] }` | the `hello` answer |
+| `hello` | caller | `{ versions: [1] }` | the `hello` call's answer without `kind` |
 | `call` | caller | `{ op, params, env_given?, env?, selector? }` | the call's own answer |
-| `subscribe` | caller | `{ thread, from_seq?, from_turn?, replay?, until_idle? }` | `{ sub }` |
+| `subscribe` | caller | `{ thread, from_seq?, from_turn?, replay?, until_idle?, all_scope?, selector? }` | `{ sub }` |
 | `close` | caller | `{}` | `{}` |
 | `credit` | caller, notification | `{ sub, n }` | |
 | `cancel` | caller, notification | `{ id }` | |
 | `event` | host, notification | `{ sub, event }` | |
 | `end` | host, notification | `{ sub, error? }` | |
 
-Flow control is credit based: the caller opens a subscription with 64 credits and tops up at 32, so a slow reader only holds back its own stream. A subscription whose pipe dies redials from the next `seq`, so no event comes twice and none is skipped.
+The caller sends four requests and two notifications. The host answers each request and sends two notifications of its own, never a request.
+
+Ids are positive integers that increase on a pipe and are never reused. A subscription is known by the id of its request.
+
+Every frame is written with its keys in one fixed order. So if you read a frame and write it back, you get the same line.
+
+### hello request
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hello","params":{"versions":[1]}}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `jsonrpc` | string | yes | Always `"2.0"`. |
+| `id` | number | yes | A positive integer, higher than any earlier id on this pipe. |
+| `method` | string | yes | `"hello"`. |
+| `params.versions` | number[] | yes | The link versions the caller speaks. Non-empty, each a positive integer. |
+
+### hello reply
+
+The answer is the `hello` call's answer without `kind`.
+
+```json
+{"jsonrpc":"2.0","id":1,"result":{"link":1,"ops":["thread_create","thread_send","thread_read"],"access":"full","preset_ceiling":"full-access","host_id":"3f1c2a9e-7b44-4d0e-9a51-2c8e6f0b1d77","skill_head":"719e952"}}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | number | yes | The id of the `hello` request. |
+| `result.link` | number | yes | The link version the host speaks, `1`. |
+| `result.ops` | string[] | yes | Every call the skill on that machine answers. |
+| `result.access` | string | yes | Always `"full"` today. |
+| `result.preset_ceiling` | string | yes | Always `"full-access"` today. |
+| `result.host_id` | string | no | The id the host keeps in `<state_dir>/host.json`. Absent from a host whose skill predates it. |
+| `result.skill_head` | string | no | The commit the host's skill is checked out at. |
+
+<Note>Planned. `access` and `preset_ceiling` are reported, but no route checks a call against them yet.</Note>
+
+### call request
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"call","params":{"op":"thread_create","params":{"harness":"codex","prompt":"Run the full suite"},"selector":"bare"}}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | number | yes | A fresh, increasing id. |
+| `method` | string | yes | `"call"`. |
+| `params.op` | string | yes | A non-empty op name from the registry, such as `thread_create`. |
+| `params.params` | object | yes | The op's own parameters. |
+| `params.env_given` | boolean | no | Travels only with calls the registry marks. Says whether the client was given an environment. |
+| `params.env` | object of strings | no | What a client made with `connect({ env })` hands over. It appears in no argv and no `hello`. |
+| `params.selector` | `"exact"` or `"bare"` | no | Whether a thread is named by its whole id. |
+
+On the host every call builds its own settings from these values, and nothing writes the server's environment.
+
+### call reply
+
+The answer is the call's own result, either shape.
+
+```json
+{"jsonrpc":"2.0","id":2,"result":{"kind":"ok","device":"build-box","thread":{"thread":"01a227d1-86a9-74fa-bb85-65d3b4ee1ed6"},"idempotency_key":"k-1"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":2,"result":{"kind":"error","error":{"code":"not_found","message":"No thread matches.","next_action":"Check thread_list."}}}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | number | yes | The id of the `call` request. |
+| `result.kind` | `"ok"` or `"error"` | yes | Whether the op succeeded. |
+| `result.warning` | string | no | On `ok`, a note such as a local receipt cache that wasn't updated. |
+| `result.error.code` | string | on error | One of the error codes listed below. |
+| `result.error.message` | string | on error | A human-readable sentence. |
+| `result.error.next_action` | string | no | The call that fixes the problem. |
+| `result.error.details` | object | no | Extra facts, such as `link`, `reason` and `output`. |
+
+The remaining `ok` fields are the op's own and depend on the op.
+
+### Error reply
+
+An error reply is used only for two cases, set by `ERROR_REPLY` in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+
+```json
+{"jsonrpc":"2.0","id":3,"error":{"code":2,"message":"not dispatched"}}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | number | yes | The id of the request that failed. |
+| `error.code` | number | yes | `1` when the request failed on the host with an error of its own, `2` when the host had said goodbye and ran none of it. |
+| `error.message` | string | yes | A description. |
+| `error.data` | object | no | Extra data. |
+
+### subscribe request and reply
+
+```json
+{"jsonrpc":"2.0","id":4,"method":"subscribe","params":{"thread":"01a227d1-86a9-74fa-bb85-65d3b4ee1ed6","from_seq":5,"until_idle":true,"selector":"exact"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":4,"result":{"sub":4}}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | number | yes | A fresh id. It becomes the subscription's id. |
+| `method` | string | yes | `"subscribe"`. |
+| `params.thread` | string | yes | The thread to follow, non-empty. |
+| `params.from_seq` | number | no | Start from this `seq`. Zero or more. |
+| `params.from_turn` | string | no | Start from this turn. |
+| `params.replay` | boolean | no | Replay events already stored. |
+| `params.until_idle` | boolean | no | End with `idle` once no runner holds the thread. |
+| `params.all_scope` | boolean | no | Reach every workspace's threads. |
+| `params.selector` | `"exact"` or `"bare"` | no | Whether the thread is named by its whole id. |
+| `result.sub` | number | yes | The subscription id, equal to the request's own id. |
+
+Without `replay`, `from_turn` or `from_seq`, a stream shows only turns still open when it was opened.
+
+### close request and reply
+
+```json
+{"jsonrpc":"2.0","id":5,"method":"close","params":{}}
+```
+
+```json
+{"jsonrpc":"2.0","id":5,"result":{}}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | number | yes | A fresh id. |
+| `method` | string | yes | `"close"`. |
+| `params` | object | yes | Always empty. |
+| `result` | object | yes | Always empty. The host stops once what's under way has settled. |
+
+### credit notification
+
+```json
+{"jsonrpc":"2.0","method":"credit","params":{"sub":4,"n":32}}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `method` | string | yes | `"credit"`. A notification carries no `id`. |
+| `params.sub` | number | yes | The subscription to top up. |
+| `params.n` | number | yes | How many more events the host may send. A positive integer. |
+
+### cancel notification
+
+```json
+{"jsonrpc":"2.0","method":"cancel","params":{"id":2}}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `method` | string | yes | `"cancel"`. |
+| `params.id` | number | yes | The id of a call or a subscription to drop. |
+
+### event notification
+
+The first event of a subscription is the cursor. Later events are stored thread events with `seq`, `turn_id`, `at` and the kind's fields.
+
+```json
+{"jsonrpc":"2.0","method":"event","params":{"sub":4,"event":{"kind":"cursor","seq":4}}}
+```
+
+```json
+{"jsonrpc":"2.0","method":"event","params":{"sub":4,"event":{"kind":"turn_ended","seq":9,"turn_id":"t0001","at":"2025-01-01T00:00:00Z","status":"success","response":"All tests pass."}}}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `method` | string | yes | `"event"`. |
+| `params.sub` | number | yes | The subscription the event belongs to. |
+| `params.event` | object | yes | A cursor `{ kind: "cursor", seq }`, or a thread event. |
+| `params.event.kind` | string | yes | `cursor`, `turn_started`, `tool`, `assistant`, `steered`, `turn_ended` or `idle`. |
+| `params.event.seq` | number | yes | The event's position in the thread. |
+| `params.event.turn_id` | string | no | The turn, on thread events. |
+| `params.event.at` | string | no | When it happened, on thread events. |
+
+The kind's own fields are `model` on `turn_started`; `name`, `content` and `failed?` on `tool`; `text` on `assistant`; `steer_id` on `steered`; and `status`, `response` and `error?` on `turn_ended`.
+
+### end notification
+
+```json
+{"jsonrpc":"2.0","method":"end","params":{"sub":4}}
+```
+
+```json
+{"jsonrpc":"2.0","method":"end","params":{"sub":4,"error":{"code":"device_unavailable","message":"build-box did not answer the call.","details":{"device":"build-box"}}}}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `method` | string | yes | `"end"`. |
+| `params.sub` | number | yes | The subscription that ended. |
+| `params.error` | object | no | Present when it ended with an error. Holds `code`, `message`, and optionally `next_action` and `details`. |
+
+The file [frames.ndjson](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/fixtures/link/frames.ndjson) holds a line of every frame kind, the error reply and an `end` with an error.
+
+## Call flow
+
+<img className="block dark:hidden" src="/images/diagrams/link-2-light.svg" alt="link-2 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/link-2-dark.svg" alt="link-2 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+  participant C as Caller
+  participant H as Host (link serve)
+  C->>H: hello { versions: [1] } (id 1)
+  H-->>C: { link: 1, ops, ... } (id 1)
+  C->>H: call { op: "thread_create", params } (id 2)
+  alt op answers
+    H-->>C: { kind: "ok", ... } (id 2)
+  else past deadline, host sent other replies
+    C->>H: cancel { id: 2 }
+    Note over C: call fails alone as unanswered
+  end
+```
+
+</Accordion>
+
+`hello` waits 30 s. A call waits 120 s, or its `wait_ms` plus 5 s when that's longer.
+
+A call past its deadline is given up alone when the host has sent anything since it went out, and the host is told to drop it with `cancel`. If the pipe carried nothing back for the whole deadline, it's treated as stalled and ends at once. Every call still on it fails by its phase.
+
+## Subscription flow
+
+Flow control is credit based. The caller opens a subscription with 64 credits and tops the window up when 32 are left, so a slow reader only holds back its own stream.
+
+<img className="block dark:hidden" src="/images/diagrams/link-3-light.svg" alt="link-3 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/link-3-dark.svg" alt="link-3 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+  participant C as Caller
+  participant H as Host
+  C->>H: subscribe { thread, until_idle: true } (id 4)
+  H-->>C: { sub: 4 }
+  H-->>C: event { sub: 4, event: { kind: "cursor", seq } }
+  loop while credit remains
+    H-->>C: event { sub: 4, event }
+  end
+  C->>H: credit { sub: 4, n: 32 }
+  H-->>C: event { sub: 4, event: { kind: "idle" } }
+  H-->>C: end { sub: 4 }
+```
+
+</Accordion>
+
+A subscription whose pipe dies redials from the next `seq`, so no event comes twice and none is skipped.
+
+The first redial goes at once. If it's lost again with no new value in between, each next redial waits twice as long, starting at one second. After five redials in a row, the next loss ends the subscription with that loss's `device_unavailable`.
+
+A redial that stayed up longer than eight seconds resets the run. A pipe that died before the first cursor came back ends the subscription with `cursor_unknown` when the caller gave no `from_seq`, `from_turn` or `replay`.
+
+<img className="block dark:hidden" src="/images/diagrams/link-4-light.svg" alt="link-4 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/link-4-dark.svg" alt="link-4 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+  participant C as Caller
+  participant P1 as Pipe 1
+  participant P2 as Pipe 2
+  P1-->>C: event seq 4
+  P1--xC: pipe dies
+  C->>P2: hello
+  C->>P2: subscribe { thread, from_seq: 5 }
+  P2-->>C: event { kind: "cursor", seq }
+  P2-->>C: event seq 5
+```
+
+</Accordion>
+
+## Goodbye and close flow
+
+After 60 000 ms with no call and no subscription, `cli.ts link serve` says goodbye. It dispatches nothing more, answers each request it still reads with error code 2, and ends the pipe 60 000 ms later unless the caller ended it first.
+
+A quiet subscription keeps it serving. The caller also sends nothing new on a pipe it has seen idle for a minute, and opens a fresh one instead.
+
+<img className="block dark:hidden" src="/images/diagrams/link-5-light.svg" alt="link-5 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/link-5-dark.svg" alt="link-5 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+  participant C as Caller
+  participant H1 as Host on old pipe
+  participant H2 as Host on fresh pipe
+  Note over H1: 60 000 ms idle, goodbye
+  C->>H1: call (id 7)
+  H1-->>C: error { code: 2 } not dispatched
+  C->>H2: hello
+  C->>H2: call (id 1)
+  H2-->>C: result
+  C->>H1: close {}
+  H1-->>C: {}
+```
+
+</Accordion>
+
+<Note>Planned. A host process that stays up. Today `link serve` lives as long as its pipe, plus up to two minutes when idle, and nothing listens on a socket.</Note>
 
 ## When a call fails
 
-A failed remote call says whether it can have run. `device_unavailable` carries a phase: `not_reached` means nothing happened, so it's safe to retry; an unknown outcome means read the target back before sending again.
+A failed remote call says whether it can have run. The phases are defined in [outcome.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/outcome.ts).
 
-<Note>**Planned.** A relay route through an account relay, and a WebSocket route. Both slot in as route providers without changing calls, events or callers.</Note>
+`device_unavailable` carries `details.link: { phase, route }`. `not_reached` means nothing happened, so it's safe to retry; `unanswered` means the call may have run, so read the target back before sending again.
 
+On the pipe route, an unanswered `read` call is sent once more on a fresh pipe. A `write` call is never sent again, and the per-call route sends nothing again.
+
+A write that may have run becomes `device_unavailable` with `details.reason: "delivery_unknown"` and `details.prior_effect: true`. The SDK never sends it a second time.
+
+<img className="block dark:hidden" src="/images/diagrams/link-6-light.svg" alt="link-6 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/link-6-dark.svg" alt="link-6 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+  participant C as Caller
+  participant H as Host
+  C->>H: call thread_send (write)
+  H--xC: pipe ends before the answer
+  Note over C: phase unanswered, reason delivery_unknown
+  C->>H: thread_read on a fresh pipe
+  H-->>C: the thread, showing whether the turn started
+```
+
+</Accordion>
+
+## Errors
+
+| Code | When | Why | What to do |
+|---|---|---|---|
+| `device_unavailable` (phase `not_reached`) | The call can't have run | On the pipe route, the request line was never fully written. On the per-call route, the reach's own words prove it never started the command | Retry. Nothing ran. |
+| `device_unavailable` (phase `unanswered`) | The call was sent and no whole answer came back | The pipe ended, the deadline passed or the reach died | Read the thread before calling again. A read is resent once for you on the pipe route. |
+| `device_unavailable`, reason `delivery_unknown` | A call that changes something was sent and never answered | It may have run | Read the thread, or `thread_list` for a create. A repeat with the same `idempotency_key` and arguments answers the first call's result. |
+| `device_unavailable`, reason `hello_failed` | The far end didn't answer `hello` | The pipe didn't start, its process ended, or `hello` passed its deadline | Check the machine with `devices()`, run `device(name).install()`, call again. |
+| `device_unavailable`, reason `not_served` | A provider passed to `connect({ pipes })` answers nothing for the machine on a later open | The provider doesn't serve that machine | Pass one that serves it. |
+| `device_unavailable`, reason `host_changed` | `hello` reports a host id other than the recorded one | Another machine answers to that name | Confirm the machine, remove `<state_dir>/links/<device>.json`, call again. |
+| `device_unavailable`, reason `cursor_unknown` | A subscription was lost before its cursor came back | It named no start of its own | Subscribe again with `from_seq`, `from_turn` or `replay`. |
+| `device_unavailable`, reason `aborted` | The caller's signal or its client's `close()` stopped the call | The caller asked to stop | A write stopped after its line went out is answered as `delivery_unknown`; read the thread. |
+| `device_unavailable`, reason `link_closed` | A call, `hello` or subscription comes after `close()` | The link is closed | Call again through a link that's open; its route is chosen again. |
+| `unsupported`, reason `link_version` | The far end speaks another link version | No shared version in `hello` | Update the skill on both machines. |
+| `unsupported`, reason `link_serve_missing` | The skill there has no `link serve` and the per-call route may not serve it | It predates the pipe route | Run `device(name).install()`, then call again. |
+| `unsupported`, reason `no_pipe` | `OMO_HARNESS_LINK=pipe` and no pipe can be held | No provider, `links.json` entry or ssh reaches it | Pass a provider, configure `links.json`, use ssh, or unset `OMO_HARNESS_LINK`. |
+| `unsupported`, reason `links_invalid` or `program_missing` | `links.json` can't be read, or its program isn't on `PATH` | The configuration is wrong | Fix the entry, or install the program. |
+| `unsupported`, reason `env_not_private` | A client made with `connect({ env })` meets a pipe that isn't private | Handed values would leave the machine's pipe | Connect without `env`, or use a private pipe. |
+| `unsupported`, with `details.op` and `details.host_revision` | The op isn't in the host's `hello.ops` | The skill there is older. `host_revision` is `null` when the host reported no commit | Run `device(name).install()`. |
+| RPC error code `1` | The request failed on the host with an error of its own | Not a refusal, a host error | The caller turns it into `device_unavailable` with the error in `details.output`; the pipe keeps serving. |
+| RPC error code `2` | The host read the request after its goodbye | It ran none of it | The caller sends it once more on a fresh pipe, write or read. |
+
+Act on `next_action` when it's present. It names the call that fixes the problem.
+
+## Versioning and compatibility
+
+There are two version fields on this route. The caller lists `versions` in its `hello` request, and the host answers `link`, which is `1` today.
+
+A host that offers only another link version answers `unsupported` with reason `link_version`, and no call is sent. Conformance clause L05 checks this with a host that offers only link 2.
+
+A skill from before the handshake answers `hello` with `unsupported`, and the link treats it as `{ legacy: true }`. A skill from before the pipe route prints its usage, exits 2 and writes nothing on stdout; the caller records `old_skill` and uses the per-call route for ten minutes.
+
+An unknown frame isn't tolerated. A line that reads as none of the frames, or carries a key none of them has, is no frame, and the host closes the pipe without dispatching it.
+
+The same applies to an id that doesn't increase, a frame before `hello`, and a second `hello`. Conformance clause L03 covers these cases.
+
+Unknown fields are refused too. Each frame's params accept only their listed keys, so an extra key makes the line no frame.
+
+An op the host doesn't list in `hello.ops` is refused before it's sent, with `details.host_revision` naming the host's commit.
+
+The agent wire to a harness has its own version, `fap: 1` in its `hello` frame and `FAP_VERSION=1` in the launch environment, as defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
+
+## Worked example: a thread on another machine over a pipe
+
+This example follows the device create in [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md). Every frame below is built by `encode` in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+
+First, give the machine a pipe command in `~/.config/omo-harness/links.json`.
+
+```json
+{
+  "build-box": { "pipe": ["ssh", "-p", "2222", "build-box", "$HOME/.bun/bin/bun $HOME/.agents/skills/omo-harness/scripts/cli.ts link serve"] }
+}
+```
+
+Then create the thread and follow it.
+
+```js
+const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
+const harness = connect()
+const far = harness.device("build-box")
+const made = await far.thread_create({ harness: "codex", prompt: "Run the full suite" })
+if (made.kind === "error") throw new Error(`${made.error.code}: ${made.error.next_action}`)
+for await (const event of far.events({ thread: made.thread.thread, until_idle: true })) {
+  if (event.kind === "turn_ended") console.log(event.status, event.response)
+}
+```
+
+The caller opens the pipe and writes `hello`, then the call.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hello","params":{"versions":[1]}}
+{"jsonrpc":"2.0","id":2,"method":"call","params":{"op":"thread_create","params":{"harness":"codex","prompt":"Run the full suite"}}}
+```
+
+The host answers each by id.
+
+```json
+{"jsonrpc":"2.0","id":1,"result":{"link":1,"ops":["thread_create","thread_read"],"access":"full","preset_ceiling":"full-access","host_id":"3f1c2a9e-7b44-4d0e-9a51-2c8e6f0b1d77"}}
+{"jsonrpc":"2.0","id":2,"result":{"kind":"ok","device":"build-box","thread":{"thread":"01a227d1-86a9-74fa-bb85-65d3b4ee1ed6"},"idempotency_key":"k-1"}}
+```
+
+`events()` rides the same pipe as a subscription.
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"subscribe","params":{"thread":"01a227d1-86a9-74fa-bb85-65d3b4ee1ed6","until_idle":true}}
+{"jsonrpc":"2.0","id":3,"result":{"sub":3}}
+{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"cursor","seq":0}}}
+{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"turn_ended","seq":6,"turn_id":"t0001","at":"2025-01-01T00:00:00Z","status":"success","response":"All tests pass."}}}
+{"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"idle","seq":7}}}
+{"jsonrpc":"2.0","method":"end","params":{"sub":3}}
+```
+
+The test [link-provider.test.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/link-provider.test.ts) runs this flow with an in-memory pipe whose far end is a link server on a second state folder. It creates, sends to, follows and closes a thread with neither ssh nor the terminal multiplexer on `PATH`.
+
+<Note>Planned. A relay route through an account relay, and a WebSocket route. Both slot in as route providers without changing calls, events or callers.</Note>

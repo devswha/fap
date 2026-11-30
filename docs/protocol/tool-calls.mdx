@@ -5,6 +5,12 @@ description: "How tool use is reported"
 
 FAP doesn't run tools for the agent. The agent runs its own tools and reports them, so a caller can see what happened and count failures.
 
+This page covers the two tool frames on the agent wire, the `tool` event a caller reads back, the `failures` count on a turn, and how the permission preset decides what an agent may do. For the rest of the wire, see the [agent wire](/protocol/overview) and [turns](/protocol/prompt-turn) pages.
+
+## Overview
+
+An agent attached over `wire: "fap"` writes one JSON object per line on stdout while a turn runs. Two of those frames describe tool use.
+
 ```json
 { "type": "tool_start", "id": "call_7", "name": "edit_file", "input": { "path": "src/date.ts" } }
 { "type": "tool_end", "id": "call_7", "output": "applied 1 hunk", "failed": false }
@@ -12,9 +18,225 @@ FAP doesn't run tools for the agent. The agent runs its own tools and reports th
 
 The pair shares an `id`. A `tool_end` with `failed: true` increments the turn's `failures` count in `thread_read`.
 
+The host folds these frames into the thread's events, and a caller reads them back with `events()`, `watch` or `thread_read`. The frames are defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts) and read by [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts).
+
+## Message shapes
+
+### tool_start (agent to host)
+
+The agent sends `tool_start` when it begins a tool call.
+
+```json
+{ "type": "tool_start", "id": "call_7", "name": "edit_file", "input": { "path": "src/date.ts" } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `"tool_start"`. |
+| `id` | string | yes | The call's id. The matching `tool_end` carries the same one. The host reads a missing id as `""`. |
+| `name` | string | yes | The tool's name. The host reads a missing name as `"tool"`. |
+| `input` | any JSON | no | The tool's input, passed on as the agent sent it. |
+
+### tool_end (agent to host)
+
+The agent sends `tool_end` when the tool call finishes.
+
+```json
+{ "type": "tool_end", "id": "call_7", "output": "applied 1 hunk", "failed": false }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `"tool_end"`. |
+| `id` | string | yes | The id of the `tool_start` this call ends. |
+| `output` | string | no | The tool's output. A value that isn't a string is dropped. |
+| `failed` | boolean | no | `true` when the call failed. Only `true` counts, and any other value is read as not failed. |
+
+### The tool event (host to caller)
+
+The host stores each tool frame as a `tool` event in the thread's `events.ndjson`. `events()` yields it whole, with `seq`, `turn_id` and `at`.
+
+```json
+{ "seq": 12, "turn_id": "t0001", "at": "<time>", "kind": "tool", "name": "edit_file", "content": { "path": "src/date.ts" } }
+{ "seq": 13, "turn_id": "t0001", "at": "<time>", "kind": "tool", "name": "edit_file", "content": "no such hunk", "failed": true }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `seq` | number | yes | The event's position in the thread's log. |
+| `turn_id` | string | yes | The turn the call ran in, such as `t0001`. |
+| `at` | | yes | When the event was stored. |
+| `kind` | string | yes | Always `"tool"`. |
+| `name` | string | yes | The tool's name. |
+| `content` | any JSON | no | The input at the start, the output at the end. A `tool_end` without `output` carries none. |
+| `failed` | boolean | no | Present on a failed call. |
+
+`watch` prints the same event as one line, `tool <turn id> <tool name>`, as [monitors](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/monitors.md) describes.
+
+### failures on a turn (thread_read answer)
+
+`thread_read` answers with the newest turn in `turn`, and that turn carries `failures` once it ends.
+
+```json
+{ "turn": { "turn_id": "t0001", "status": "success", "failures": { "count": 2, "since_last_edit": 1 } } }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `failures` | object | no | Written when the turn ends. Absent on a terminal surface, which reports no tool calls, and on turns that ended before the field existed. |
+| `failures.count` | number | yes | The turn's failed tool calls. |
+| `failures.since_last_edit` | number | yes | The failed calls after the turn's last successful file edit, or every failure when nothing was edited. |
+
+A file edit is a call to `Edit`, `MultiEdit`, `Write`, `NotebookEdit`, `apply_patch`, `edit`, `write`, `write_to_file`, `replace_file_content` or `multi_replace_file_content`. A `since_last_edit` above 0 is a failure the child didn't edit its way past, so read the transcript before trusting its answer.
+
+Some failed shell calls aren't counted. When the command is one simple `rg`, `grep`, `egrep`, `fgrep`, `test`, `[` or `diff` (past variable assignments and a `sh -c` wrapper) and its exit code is 1, that's a "no match" or "differs" answer, so it isn't counted.
+
+### permission_preset (thread_create request)
+
+You choose the permission preset when you call `thread_create`.
+
+```json
+{ "harness": "my-agent", "prompt": "Fix the date parser", "permission_preset": "read-only" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `harness` | string | yes | A harness id, as `harnesses()` lists them. |
+| `prompt` | string | no | The first message. Without it the thread waits for `thread_send`. |
+| `permission_preset` | string | no | `full-access`, `auto`, `accept-edits` or `read-only`, as the harness lists them. The default is `full-access`. |
+
+A FAP agent receives the preset in its launch environment as `FAP_PRESET`.
+
+## Tool reporting flow
+
+<img className="block dark:hidden" src="/images/diagrams/tool-calls-light.svg" alt="tool-calls diagram" />
+<img className="hidden dark:block" src="/images/diagrams/tool-calls-dark.svg" alt="tool-calls diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant H as Host
+    participant A as Agent
+    C->>H: thread_send({ thread, message })
+    H->>A: { type: "prompt", id, turn_id, message }
+    A->>H: { type: "ack", id, status: "active" }
+    A->>H: { type: "tool_start", id: "call_7", name, input }
+    H-->>C: tool event (content = input)
+    A->>H: { type: "tool_end", id: "call_7", output, failed: true }
+    H-->>C: tool event (content = output, failed)
+    A->>H: { type: "turn_ended", status: "success" }
+    C->>H: thread_read({ thread })
+    H->>C: turn.failures { count: 1, since_last_edit: 1 }
+```
+
+</Accordion>
+
 ## Permissions
 
-Permission is a preset chosen at `thread_create`: `full-access`, `auto`, `accept-edits` or `read-only`. A driver maps it onto the agent's own approval modes, and it must never fake a mode the agent lacks by auto-answering approvals.
+You pick a permission preset at `thread_create`, and it's one of `full-access`, `auto`, `accept-edits` or `read-only`.
 
-<Note>**Planned.** Permission requests as events with an answer call, so a caller (or a person on another device) can approve or deny a single tool call. File-system and terminal requests from ACP agents are answered by the host as events.</Note>
+A runner, the host process that drives a thread's turns, has no human to ask. When a harness raises an approval or a question (`command`, `file_change`, `permission`, `question`, `other`), the thread's preset answers it, and the answer is logged as a `notice` such as `declined command (read-only)`.
 
+| Preset | What it allows |
+|---|---|
+| `full-access` | Every kind but `question`. |
+| `accept-edits` | `file_change`. |
+| `auto` | Nothing. It declines every kind. |
+| `read-only` | Nothing. It declines every kind. |
+
+On `wire: "fap"` every preset is accepted and handed over in the environment. An agent on `wire: "terminal"` gets no preset, since the bridge can't answer a dialog, so its only preset is `full-access`.
+
+<img className="block dark:hidden" src="/images/diagrams/tool-calls-2-light.svg" alt="tool-calls-2 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/tool-calls-2-dark.svg" alt="tool-calls-2 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant H as Host
+    participant A as Agent
+    C->>H: thread_create({ harness, prompt, permission_preset: "read-only" })
+    H->>A: launch with FAP_PRESET=read-only
+    Note over H,A: a harness (not a FAP agent, which has no approval frame) raises an approval (command)
+    H->>H: preset declines it
+    H-->>C: notice "declined command (read-only)" in events.ndjson
+```
+
+</Accordion>
+
+`notice` events stay in `events.ndjson` and aren't yielded by `events()`.
+
+
+
+## Errors
+
+Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`. The codes are listed in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts).
+
+| Code | When | Why | What to do |
+|---|---|---|---|
+| `invalid_arguments` | `thread_create` or `thread_read` | A parameter is missing, mistyped or unknown, such as a preset outside the four names. | Fix the parameter and call again. |
+| `unsupported` | `thread_create` | The harness lacks the preset you asked for. `details` names the harness, the wanted value and the `supported` list. | Pick a preset from `supported`. |
+| `not_found` | `thread_read` | The `thread` value matched nothing. | Check the thread id, name or alias. |
+| `driver_changed` | A call on an existing thread | The spec or driver file changed or vanished since the thread was created. | Restore the file or create a new thread. |
+| `harness_unavailable` | `thread_create` | The harness binary isn't on that machine, or its model list failed. | Act on `next_action`, or pick another harness. |
+| `device_unavailable` | Any call to another machine | The machine didn't answer. The thread is kept. | Act on `next_action`, then read the thread before calling again. |
+
+A tool call that fails isn't an error of the call. It shows up as `failed` on the event and in `failures`.
+
+## Versioning and compatibility
+
+The agent wire is version 1. `FAP_VERSION` is `1` in the code and in the launch environment, and the host opens every process with `{ "type": "hello", "id": "h1", "fap": 1 }`.
+
+A spec file must carry `"fap": 1`. Any other value is rejected with `fap: must be 1`, and the file appears under `rejected` in `harnesses()`.
+
+| Rule | What the host does |
+|---|---|
+| Unknown frame type | Ignored. The reducer keeps its state and emits nothing. |
+| A stdout line that isn't JSON | Ignored. Diagnostics belong on stderr. |
+| Unknown fields on a tool frame | Not read. The reducer reads only `id`, `name`, `input`, `output` and `failed`. |
+| A field of the wrong type | `id` becomes `""`, `name` becomes `"tool"`, a non-string `output` is dropped, and a `failed` other than `true` is not a failure. |
+| Version negotiation on the agent wire | None. The host sends `hello` with `fap: 1`. |
+| Version negotiation on the Link (the JSON-RPC pipe a call to another machine rides) | The caller sends `hello` with `versions: [1]`. A host that speaks another link version is refused as `unsupported` with reason `link_version`, and nothing is sent. |
+
+The Link's frames are in [frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/link/frames.ts).
+
+## Worked example
+
+This walks one failed edit through the reducer in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts). The agent writes two lines during turn `t0001`.
+
+```json
+{ "type": "tool_start", "id": "call_7", "name": "edit_file", "input": { "path": "src/date.ts" } }
+{ "type": "tool_end", "id": "call_7", "output": "no such hunk", "failed": true, "retries": 2 }
+```
+
+The `tool_start` case leaves the turn's state alone and emits one step.
+
+```json
+{ "type": "tool_start", "id": "call_7", "name": "edit_file", "input": { "path": "src/date.ts" } }
+```
+
+The `tool_end` case keeps `output` because it's a string and adds `failed: true` because the frame said `true`. It never reads `retries`, so that field is gone.
+
+```json
+{ "type": "tool_end", "id": "call_7", "output": "no such hunk", "failed": true }
+```
+
+Neither case touches the turn's text, usage or session. The agent then ends the turn.
+
+```json
+{ "type": "turn_ended", "status": "success" }
+```
+
+The `turn_ended` frame has no `response`, so the turn's answer is the `assistant` texts joined in order. A caller then reads the thread.
+
+```js
+const read = await harness.thread_read({ thread: "my-agent-1ed6", wait_ms: 120_000 })
+// read.turn.status is "success"; read.turn.failures is { count: 1, since_last_edit: 1 }
+```
+
+`since_last_edit` is 1 because the turn made no successful file edit, so every failure counts. Read the transcript before trusting the answer.
+
+A complete agent that writes these frames fits on one page, and [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts) is one. The full protocol description is in [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md).

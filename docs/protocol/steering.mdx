@@ -3,6 +3,14 @@ title: "Steering and interrupts"
 description: "Changing a turn while it runs"
 ---
 
+This page covers the ways a caller changes a thread while a turn runs or waits. You can steer the running turn, abort it, retract a queued message, or change the model and reasoning level for later turns.
+
+It covers two levels. The caller level is the SDK calls (`thread_send`, `thread_interrupt`, `thread_retract`, `thread_set_model`, `thread_set_reasoning`).
+
+The agent level is the FAP wire frames (`steer`, `ack`, `abort`, `turn_ended`). The host writes them to the agent's stdin and reads them from its stdout.
+
+The wire is defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts). The host reads the agent's frames in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts). The full protocol description is in [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md), and every call's parameters are listed in [references/sdk.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/sdk.md).
+
 ## Steer
 
 A steer adds guidance to the running turn without starting a new one.
@@ -14,6 +22,165 @@ A steer adds guidance to the running turn without starting a new one.
 
 An agent that can't take it answers `not_applied`, and the caller can send it as a follow-up instead. Agents declare `"steer": true` in their spec when they support it.
 
+### The `steer` frame (host to agent)
+
+```json
+{ "type": "steer", "id": "s1", "message": "Keep the public API unchanged." }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `"steer"`. |
+| `id` | string | yes | The steer's id. The agent's `ack` repeats it. |
+| `message` | string | yes | The guidance to add to the running turn. |
+
+### The `ack` frame (agent to host)
+
+```json
+{ "type": "ack", "id": "s1", "status": "applied" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `"ack"`. |
+| `id` | string | yes | The `id` of the `steer` this answers. The host matches acks by this id. |
+| `status` | string | yes | `"applied"` when the steer went into the running turn, `"not_applied"` otherwise. |
+
+The host treats any status other than `"applied"` as `not_applied`. That rule is in `steerAck` in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts).
+
+### Declaring steer support in the spec
+
+The spec field `steer` is a boolean. It's optional, and a spec without it doesn't claim steer.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `steer` | boolean | no | The agent answers `steer` frames. It's always false over a terminal (`wire: "terminal"`). |
+
+A spec whose `steer` isn't `true` or `false` is rejected with the reason `steer: must be true or false`.
+
+### Sending a steer from the caller
+
+Callers steer with `thread_send` and `delivery: "steer"`.
+
+```json
+{ "thread": "api-client", "message": "Keep the public API unchanged.", "delivery": "steer" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | Id, name, alias, or `<device>/<whole id>`. |
+| `message` | string | yes | The steer text, at most 32768 bytes. |
+| `delivery` | string | no | `auto` (default), `follow_up` or `steer`. Use `steer` here. |
+| `expected_turn_id` | string | no | The running turn the message is for. |
+| `summary` | string | no | A short label the turn is shown with. |
+| `idempotency_key` | string | no | A repeat with this key and the same arguments answers the first send. |
+| `all_scope` | boolean | no | Reach every workspace's threads. |
+
+What happens next depends on the thread and the agent.
+
+- A harness without steer answers `unsupported`, and `next_action` tells you to send `follow_up` or interrupt first.
+- With no running turn, the steer is queued as a follow-up.
+- A steer the runner settles in time answers a receipt.
+- A steer the runner hasn't settled within 10 s answers `pending` with a `receipt_path`.
+- A steer the runner couldn't offer answers `failed` with a `reason`.
+
+A settled steer answers the usual local receipt.
+
+```json
+{
+  "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6",
+  "turn_id": "t0002",
+  "delivery": "steer",
+  "result_path": "<state dir>/threads/<id>/turns/t0002/result.json",
+  "events_path": "<state dir>/threads/<id>/events.ndjson",
+  "watch_command": "OMO_HARNESS_STATE='<state dir>' bun '<skill>/scripts/cli.ts' watch <id> --from t0002"
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | The thread id. |
+| `turn_id` | string | yes | The slot the steer took. A steer takes the next turn number. |
+| `delivery` | string | yes | `new_turn`, `steer`, `follow_up` or `uncertain`. `uncertain` is a steer that may or may not have reached the turn. |
+| `result_path` | string | yes | The slot's `result.json`, written once. |
+| `events_path` | string | yes | The thread's `events.ndjson`. |
+| `watch_command` | string | yes | A command to arm as a monitor. |
+| `transport` | string | no | `"cli"` for an `omo` thread driven through the omo CLI. |
+
+A device thread's receipt has `device`, `remote_result_path` and `remote_events_path` in place of the two local paths.
+
+The pending and failed answers look like this.
+
+```json
+{ "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6", "delivery": "steer", "status": "pending", "receipt_path": "<path>" }
+{ "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6", "delivery": "steer", "status": "failed", "reason": "<why>", "receipt_path": "<path>" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | The thread id. |
+| `delivery` | string | yes | Always `"steer"`. |
+| `status` | string | yes | `"pending"` or `"failed"`. |
+| `reason` | string | only for `failed` | Why the runner couldn't offer the steer. |
+| `receipt_path` | string | yes | Where the steer's receipt appears. |
+
+### Where a steer ends up on disk
+
+A steer's slot holds `steer.json` instead of `request.json`, and it ends with a `result.json` too.
+
+- A steer the harness refused becomes a turn in that slot and ends as one.
+- A steer that went into the running turn ends `{ status: "steered", steered_into, delivery }`, where `delivery` is `uncertain` when it may not have reached it.
+- A steer no harness was offered ends `{ status: "error", error }`.
+
+Only a slot with `request.json` counts as a turn in `thread_read`.
+
+### The `steered` event
+
+When a steer reaches the running turn, the thread's event stream carries a `steered` event. `watch` prints it as `steered t0001 <steer id>`.
+
+```json
+{ "kind": "steered", "seq": 12, "turn_id": "t0001", "at": "<time>", "steer_id": "s1" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | string | yes | Always `"steered"`. |
+| `seq` | number | yes | The event's position in the thread's log. |
+| `turn_id` | string | yes | The turn the event belongs to. |
+| `at` | | yes | When the event was stored. |
+| `steer_id` | | yes | The steer's id. |
+
+### Steer flow
+
+<img className="block dark:hidden" src="/images/diagrams/steering-light.svg" alt="steering diagram" />
+<img className="hidden dark:block" src="/images/diagrams/steering-dark.svg" alt="steering diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant H as Host (runner)
+    participant A as Agent
+    C->>H: thread_send({ thread, message, delivery: "steer" })
+    alt harness has no steer
+        H-->>C: error unsupported (next_action: follow_up or interrupt)
+    else no running turn
+        H-->>C: receipt, delivery follow_up
+    else turn running
+        H->>A: { type: "steer", id: "s1", message }
+        alt agent takes it
+            A-->>H: { type: "ack", id: "s1", status: "applied" }
+            H-->>C: receipt, delivery steer
+        else agent can't take it
+            A-->>H: { type: "ack", id: "s1", status: "not_applied" }
+            H-->>C: steer becomes its own turn
+        end
+    end
+```
+
+</Accordion>
+
 ## Abort
 
 ```json
@@ -22,10 +189,260 @@ An agent that can't take it answers `not_applied`, and the caller can send it as
 
 The agent ends the turn with `turn_ended` status `interrupted`. Callers trigger it with `thread_interrupt({ thread, turn_id? })`.
 
+### The `abort` frame (host to agent)
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `"abort"`. The frame has no other field and no `ack`. |
+
+### The `turn_ended` frame (agent to host)
+
+```json
+{ "type": "turn_ended", "status": "interrupted", "response": "Stopped after the first file." }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `type` | string | yes | Always `"turn_ended"`. It's the last frame of every turn. |
+| `status` | string | yes | `success`, `error` or `interrupted`. An aborted turn ends `interrupted`. |
+| `response` | string | no | The turn's answer. When absent, the answer is the turn's `assistant` texts joined in order. |
+| `error` | string | no | What went wrong. |
+
+The host accepts `success`, `error`, `canceled` and `interrupted`. Any other status, or a missing one, makes the turn `error` with the message `the agent ended the turn with status <value>`.
+
+### Calling `thread_interrupt`
+
+```json
+{ "thread": "api-client", "turn_id": "t0002" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | Id, name, alias, or `<device>/<whole id>`. |
+| `turn_id` | string | no | Stop only this turn, if it's running. |
+| `all_scope` | boolean | no | Reach every workspace's threads. |
+
+The call only stops a running turn. A queued or finished `turn_id` leaves all turns alone, so omit the id only when you mean to stop whichever turn is running.
+
+The omo CLI can only stop a session. With a matching local turn id it sends nothing and answers `interrupted: false` with `reason: "session_only"`. An unconfirmed stop answers `delivery_unknown`.
+
+An interrupted turn whose process doesn't stop within `OMO_HARNESS_KILL_AFTER_MS` (default 10000) has its process group killed.
+
+### Abort flow
+
+<img className="block dark:hidden" src="/images/diagrams/steering-2-light.svg" alt="steering-2 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/steering-2-dark.svg" alt="steering-2 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant H as Host (runner)
+    participant A as Agent
+    C->>H: thread_interrupt({ thread, turn_id? })
+    H->>A: { type: "abort" }
+    A-->>H: { type: "turn_ended", status: "interrupted" }
+    H-->>C: { kind: "ok", ... }
+    Note over H: turn_ended event with status interrupted
+```
+
+</Accordion>
+
 ## Retract
 
 `thread_retract` removes a queued message that hasn't started yet, keyed by its idempotency key or turn id.
 
+```json
+{ "thread": "api-client", "turn_id": "t0003" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | Id, name, alias, or `<device>/<whole id>`. |
+| `turn_id` | string | yes | The queued turn to withdraw, as `thread_send` answered it. |
+| `idempotency_key` | string | no | A repeat with this key answers the first. |
+| `all_scope` | boolean | no | Reach every workspace's threads. |
+
+```json
+{ "kind": "ok", "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6", "turn_id": "t0003", "retracted": true, "reason": "retracted", "status": "canceled" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | string | yes | `"ok"`. |
+| `thread` | string | yes | The thread id. |
+| `turn_id` | string | yes | The turn you asked about. |
+| `retracted` | boolean | yes | Whether the turn was withdrawn. |
+| `reason` | string | yes | `"retracted"`, or `"too_late"` for a turn that already started or ended. |
+| `status` | string | yes | The turn's status, `canceled` when retracted. |
+
+A runner and a retract take a queued turn by the same claim, so only one of them gets it. A steer can't be retracted, and trying answers `invalid_arguments`.
+
+A device thread is retracted on its machine. An `omo` thread of the thread tools answers `unsupported` with reason `retract_unsupported` before anything is asked.
+
+### Retract flow
+
+<img className="block dark:hidden" src="/images/diagrams/steering-3-light.svg" alt="steering-3 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/steering-3-dark.svg" alt="steering-3 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant H as Host (runner)
+    C->>H: thread_send({ thread, message, delivery: "follow_up" })
+    H-->>C: receipt, turn_id t0003, delivery follow_up
+    C->>H: thread_retract({ thread, turn_id: "t0003" })
+    alt t0003 still queued
+        H-->>C: retracted true, reason retracted, status canceled
+    else t0003 started or ended
+        H-->>C: retracted false, reason too_late, status
+    end
+```
+
+</Accordion>
+
 ## Changing the model mid-thread
 
 `thread_set_model` and `thread_set_reasoning` apply from the next turn.
+
+```json
+{ "thread": "api-client", "model": "gpt-5", "provider": "openai" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | Id, name, alias, or `<device>/<whole id>`. |
+| `model` | string | yes | A model id, as `models` lists them. |
+| `provider` | string | no | Joins the model as `provider/model`. |
+| `idempotency_key` | string | no | A repeat with this key answers the first. |
+| `all_scope` | boolean | no | Reach every workspace's threads. |
+
+```json
+{ "thread": "api-client", "level": "high" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | Id, name, alias, or `<device>/<whole id>`. |
+| `level` | string | yes | `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, as the harness lists. |
+| `scope` | string | no | `session` or `turn`. Only `session` is honored, and `turn` is refused. |
+| `idempotency_key` | string | no | A repeat with this key answers the first. |
+| `all_scope` | boolean | no | Reach every workspace's threads. |
+
+Both calls answer `{ kind: "ok", thread }`. On a FAP agent the new values reach the next process through `FAP_MODEL` and `FAP_REASONING`. A harness whose capabilities include `live_reconfigure: true` gets the change in the running conversation at its next turn.
+
+<img className="block dark:hidden" src="/images/diagrams/steering-4-light.svg" alt="steering-4 diagram" />
+<img className="hidden dark:block" src="/images/diagrams/steering-4-dark.svg" alt="steering-4 diagram" />
+
+<Accordion title="Mermaid source">
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant H as Host
+    participant A as Agent
+    C->>H: thread_set_model({ thread, model })
+    H-->>C: { kind: "ok", thread }
+    Note over A: running turn keeps its model
+    C->>H: thread_send({ thread, message })
+    H->>A: next turn runs with the new FAP_MODEL
+```
+
+</Accordion>
+
+## Errors
+
+Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`. Act on `next_action`, which names the call that fixes the problem. The codes are listed in [result.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/core/result.ts).
+
+| Code | When | Why | What to do |
+|---|---|---|---|
+| `invalid_arguments` | Any call here | A parameter is missing, mistyped or unknown, or you retracted a steer | Fix the parameters. Retract only queued follow-ups |
+| `not_found` | Any call here | The `thread` matched nothing, or `thread_retract` named a turn the thread doesn't have | Check the `thread` and `turn_id` values |
+| `ambiguous_target` | Any call here | The `thread` matched several threads | Use the whole id |
+| `scope_denied` | Any call here | The thread is in another workspace | Pass `all_scope: true` |
+| `unsupported` | `thread_send` with `steer`, `thread_retract`, `thread_set_reasoning` | The harness lacks steer, the thread is a thread tools `omo` thread (`retract_unsupported`), the harness lacks the level, or the thread is on a `shared_server` surface and the client was made with `connect({ env })` (`env_not_shared`) | Send `follow_up` or interrupt first, or use a client made without `env`. `details` names the `supported` list |
+| `expected_turn_mismatch` | `thread_send` | `expected_turn_id` isn't the running turn | Read the thread and target the turn that's running |
+| `message_too_large` | `thread_send` | The message is over 32768 bytes | Put the text in a file and name the file |
+| `idempotency_conflict` | Any call with `idempotency_key` | The key was used before with other arguments | Use a new key, or repeat the first arguments |
+| `model_not_found`, `model_ambiguous` | `thread_set_model` | Model resolution failed | Pick an id from `models({ harness })` |
+| `thinking_level_unsupported` | `thread_set_reasoning` | Model resolution failed for that level | Pick a level the harness lists |
+| `closed` | Any call here | The thread is closing or archived | Create a new thread |
+| `driver_changed` | Any call here | The spec or driver file changed since the thread was created | Restore the file or create a new thread |
+| `device_unavailable` | Any call on a device thread, or `thread_interrupt` with an unconfirmed stop | The machine didn't answer. With `details.reason: "delivery_unknown"` the call may have run | Read the thread before calling again. The thread is kept |
+
+## Versioning and compatibility
+
+The agent wire is version 1. The version appears in three places.
+
+| Where | Field | Value |
+|---|---|---|
+| Spec file | `fap` | Must be `1`. Any other value rejects the file with `fap: must be 1`, and it shows under `rejected` in `harnesses()` |
+| `hello` frame | `fap` | `1`. The agent answers `{ type: "ready", id }` once it can take a prompt |
+| Launch environment | `FAP_VERSION` | `1` |
+
+The host sends `hello` before every other frame, so an agent can check `fap` before it answers `ready`. The sources state no other negotiation for the agent wire.
+
+Unknown frames are ignored. A line on stdout that isn't JSON is ignored, and an agent frame whose `type` the host doesn't know is dropped by the reducer's default branch.
+
+Unknown fields are ignored too. The host reads only the fields it knows from each frame, so an extra field on a `steer` ack or a `turn_ended` changes nothing.
+
+The pipe route between machines has its own version. Its `hello` sends `{ versions: [1] }`, and a host that speaks another link version answers `unsupported` with reason `link_version`. That route is stricter. A line carrying a key no frame has isn't a frame, and the host closes the pipe on it. See [references/link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md) for the details.
+
+## Worked example
+
+This example follows a steer and an abort through the host code in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts).
+
+The caller starts a thread on an agent whose spec claims steer.
+
+```json
+{ "fap": 1, "id": "my-agent", "label": "My agent", "wire": "fap",
+  "command": ["my-agent", "--fap"], "steer": true, "resume": true, "usage": "tokens" }
+```
+
+```js
+const harness = connect()
+const made = await harness.thread_create({ harness: "my-agent", prompt: "Refactor the client." })
+await harness.thread_send({ thread: made.thread.thread, message: "Keep the public API unchanged.", delivery: "steer" })
+```
+
+The host writes the steer and waits for the matching ack.
+
+```json
+{ "type": "steer", "id": "s1", "message": "Keep the public API unchanged." }
+{ "type": "ack", "id": "s1", "status": "applied" }
+```
+
+`ackOf` keeps only an `ack` whose `id` is `s1`, and `steerAck` maps it.
+
+```ts
+export const ackOf = (frame: Frame, id: string): Frame | undefined =>
+  frame["type"] === "ack" && frame["id"] === id ? frame : undefined;
+
+export const steerAck = (frame: Frame): SteerAck =>
+  frame["status"] === "applied" ? "applied" : "not_applied";
+```
+
+Then the caller changes its mind and interrupts.
+
+```js
+await harness.thread_interrupt({ thread: made.thread.thread })
+```
+
+The host sends `{ "type": "abort" }`, and the agent ends the turn.
+
+```json
+{ "type": "assistant", "text": "Renamed the helper." }
+{ "type": "turn_ended", "status": "interrupted" }
+```
+
+`outcomeOf` turns that into the turn's result. The status `interrupted` is one of the final statuses, and with no `response` the answer is the joined `assistant` text.
+
+```ts
+const FINAL: readonly FinalStatus[] = ["success", "error", "canceled", "interrupted"];
+// status: "interrupted", response: "Renamed the helper.", harness_status: "interrupted"
+```
+
+A complete agent that answers these frames is [fake-fap.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts). The conformance kit in [conformance.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/conformance.ts) checks steer and interrupt against a stand-in, and reports steer as `not_claimed` for a spec without `"steer": true`.

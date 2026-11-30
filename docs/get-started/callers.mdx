@@ -3,12 +3,14 @@ title: "Callers"
 description: "Programs that drive FAP"
 ---
 
-Anything that can import a TypeScript module or run a command can be a caller.
+A caller is any program that starts and drives agent threads through FAP. A thread is one agent conversation, and each message you send it runs as a turn.
 
-- **Bun scripts and eval cells** import the SDK and call `connect()`.
-- **Shells** pipe JSON into `cli.ts call <op>` and read the JSON answer.
-- **Agents inside omo** use the same calls as thread tools, so one agent can run another as a background child.
-- **MCP clients** use the MCP face.
+Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`, the same shapes as omo's thread tools. The calls are listed in [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md).
 
-<Note>**Planned.** An ACP agent face, so an ACP client such as an editor can drive a FAP thread directly.</Note>
+- Bun scripts and `js` eval cells import the SDK from `scripts/sdk.ts` and call `connect()`, which returns a client with calls such as `thread_create` and `thread_read`.
+- Shells pipe the call's parameters as JSON into `bun cli.ts call <op>` on stdin and read the JSON answer on stdout, for example `echo '{"harness":"agy","prompt":"hi"}' | bun cli.ts call thread_create`.
+- Agents inside an omo session pass their session's thread tools to `connect({ tools: tool })`. Their `omo` threads then run through those tools instead of the omo CLI.
+- MCP clients start the MCP server with `bun cli.ts mcp`. Each call becomes a tool, except internal ones such as `hello` and `fleet_local`.
+
+A coverage table in [coverage-acp.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/coverage-acp.md) lists which ACP methods FAP covers and which are planned.
 
