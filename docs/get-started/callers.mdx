@@ -3,14 +3,73 @@ title: "Callers"
 description: "Programs that drive FAP"
 ---
 
-A caller is any program that starts and drives agent threads through FAP. A thread is one agent conversation, and each message you send it runs as a turn.
+A caller is any program that starts agent threads and drives them through FAP: a script, a CI job, an orchestrating agent or an MCP client. A thread is one conversation with one agent, and each message you send it runs as a turn.
 
-Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`, the same shapes as omo's thread tools. The calls are listed in [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md).
+## What a caller does
 
-- Bun scripts and `js` eval cells import the SDK from `scripts/sdk.ts` and call `connect()`, which returns a client with calls such as `thread_create` and `thread_read`.
-- Shells pipe the call's parameters as JSON into `bun cli.ts call <op>` on stdin and read the JSON answer on stdout, for example `echo '{"harness":"agy","prompt":"hi"}' | bun cli.ts call thread_create`.
-- Agents inside an omo session pass their session's thread tools to `connect({ tools: tool })`. Their `omo` threads then run through those tools instead of the omo CLI.
-- MCP clients start the MCP server with `bun cli.ts mcp`. Each call becomes a tool, except internal ones such as `hello` and `fleet_local`.
+Most callers run the same loop. They create a thread with a prompt, wait for the turn, read the answer, then send a follow-up or close the thread.
 
-A coverage table in [coverage-acp.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/coverage-acp.md) lists which ACP methods FAP covers and which are planned.
+```js
+const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
+const fap = connect()
 
+const made = await fap.thread_create({ harness: "claude", prompt: "Summarize README.md" })
+if (made.kind === "error") throw new Error(`${made.error.code}: ${made.error.message}`)
+
+const read = await fap.thread_read({ thread: made.thread.thread, wait_ms: 600_000 })
+console.log(read.turn.status, read.turn.response)
+
+await fap.thread_close({ thread: made.thread.thread })
+```
+
+`harness` names the agent to run, by an id that `harnesses()` lists. `made.thread.thread` is the new thread's id. `thread_read` with `wait_ms` waits for the turn to end before it reads.
+
+A caller with other work to do doesn't wait. It runs the receipt's `watch_command` in the background and reads the thread when that command exits, as [Receipts and watching](/protocol/receipts) shows.
+
+## Answers
+
+Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, message, next_action?, details? } }`. A refusal is a value, so check `kind` before you read the rest. On an error, `next_action` names the call that fixes the problem.
+
+These are the same shapes as the thread tools of omo, Sisyphus Labs' coding agent, so code written for one reads the other. [Errors](/protocol/errors) lists every code.
+
+## Four ways to call
+
+All four are built from one registry of calls, so each offers the same calls with the same parameters. [Schema](/protocol/schema) lists them.
+
+| Caller | How it calls |
+|---|---|
+| A Bun script or a `js` eval cell | Imports the SDK from `scripts/sdk.ts` and calls `connect()`, which returns a client with a method per call |
+| A shell | Pipes a call's parameters as JSON into `bun cli.ts call <op>` and reads the JSON answer on stdout |
+| An agent inside an omo session | Passes the session's thread tools to `connect({ tools: tool })` |
+| An MCP client | Starts the MCP server with `bun cli.ts mcp`, where each call is a tool |
+
+### From a script
+
+The loop above is the whole pattern. `connect()` takes options for another state folder, environment or transport, which [TypeScript](/libraries/typescript) lists.
+
+### From a shell
+
+`cli.ts call` takes the parameters on stdin and prints the answer, in the same two shapes.
+
+```sh
+echo '{"harness":"claude","prompt":"Summarize README.md"}' |
+  bun ~/.agents/skills/omo-harness/scripts/cli.ts call thread_create
+```
+
+`cli.ts thread <verb>` takes the same parameters as flags, and `cli.ts thread --help` lists the verbs. It prints a refusal as `error: <code>: <message>` and exits 1.
+
+### From inside an omo session
+
+An agent running in an omo session already has thread tools. With `connect({ tools: tool })`, threads of the `omo` harness run through those tools, where they would otherwise go through the omo CLI. Every other harness behaves the same either way.
+
+### From an MCP client
+
+`bun cli.ts mcp` serves every call as an MCP tool named as the SDK names it, such as `thread_send` and `harnesses`. Internal calls such as `hello` and `fleet_local` aren't served.
+
+## Calling another machine
+
+In a script, `fap.device("build-box")` returns a client whose calls run on that machine. In a shell, add `--device build-box` to `cli.ts call`. An MCP tool takes an optional `device` argument. [Another machine](/examples/another-machine) walks through it.
+
+## Next
+
+[Calling from code](/examples/calling-from-code) runs, waits on, steers and closes one thread. [Thread setup](/protocol/thread-setup) and [Prompt turn](/protocol/prompt-turn) describe each call's parameters and answer.
