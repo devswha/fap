@@ -144,7 +144,7 @@ The answer is the `hello` call's answer without `kind`.
 ### call request
 
 ```json
-{"jsonrpc":"2.0","id":2,"method":"call","params":{"op":"thread_create","params":{"harness":"codex","prompt":"Run the full suite"},"selector":"bare"}}
+{"jsonrpc":"2.0","id":2,"method":"call","params":{"op":"thread_create","params":{"harness":"codex","prompt":"Run the full suite"},"env_given":false,"selector":"bare"}}
 ```
 
 | Field | Type | Required | Meaning |
@@ -153,18 +153,20 @@ The answer is the `hello` call's answer without `kind`.
 | `method` | string | yes | `"call"`. |
 | `params.op` | string | yes | A non-empty op name from the registry, such as `thread_create`. |
 | `params.params` | object | yes | The op's own parameters. |
-| `params.env_given` | boolean | no | Travels only with calls the registry marks. Says whether the client was given an environment. |
+| `params.env_given` | boolean | on five ops | Whether the calling client was made with `connect({ env })`. `thread_create`, `thread_send`, `thread_interrupt`, `harnesses` and `models` must carry it, and no other op does. |
 | `params.env` | object of strings | no | What a client made with `connect({ env })` hands over. It appears in no argv and no `hello`. |
-| `params.selector` | `"exact"` or `"bare"` | no | Whether a thread is named by its whole id. |
+| `params.selector` | `"exact"` or `"bare"` | on thread ops | Whether a thread is named by its whole id (`exact`) or by a value that may be a name or prefix (`bare`). `thread_create` and every op that names a thread must carry it. |
+
+The reference host refuses a call that lacks a field it needs. Without `selector`, a thread op answers `unsupported` with reason `device_skill_outdated`. Without `env_given`, one of the five ops answers `invalid_arguments` with reason `caller_outdated`. Both refusals read as a version mismatch because an older caller is what usually omits them.
 
 On the host every call builds its own settings from these values, and nothing writes the server's environment.
 
 ### call reply
 
-The answer is the call's own result, either shape.
+The answer is the call's own result, either shape. It's what the far host answers for a thread of its own, so the thread view and the receipt are in their local form, cut short here. The SDK on the calling side turns it into the device answer that [Thread setup](/protocol/thread-setup#thread_create-response) describes.
 
 ```json
-{"jsonrpc":"2.0","id":2,"result":{"kind":"ok","device":"build-box","thread":{"thread":"01a227d1-86a9-74fa-bb85-65d3b4ee1ed6"},"idempotency_key":"k-1"}}
+{"jsonrpc":"2.0","id":2,"result":{"kind":"ok","thread":{"thread":"01a227d1-86a9-74fa-bb85-65d3b4ee1ed6","name":"codex-b4ee1ed6","status":"running"},"prompt":{"turn_id":"t0001","delivery":"new_turn"}}}
 ```
 
 ```json
@@ -514,14 +516,14 @@ The caller opens the pipe and writes `hello`, then the call.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hello","params":{"versions":[1]}}
-{"jsonrpc":"2.0","id":2,"method":"call","params":{"op":"thread_create","params":{"harness":"codex","prompt":"Run the full suite"}}}
+{"jsonrpc":"2.0","id":2,"method":"call","params":{"op":"thread_create","params":{"harness":"codex","prompt":"Run the full suite"},"env_given":false,"selector":"bare"}}
 ```
 
-The host answers each by id.
+The host answers each by id. The thread view and the receipt are cut short.
 
 ```json
 {"jsonrpc":"2.0","id":1,"result":{"link":1,"ops":["thread_create","thread_read"],"access":"full","preset_ceiling":"full-access","host_id":"3f1c2a9e-7b44-4d0e-9a51-2c8e6f0b1d77"}}
-{"jsonrpc":"2.0","id":2,"result":{"kind":"ok","device":"build-box","thread":{"thread":"01a227d1-86a9-74fa-bb85-65d3b4ee1ed6"},"idempotency_key":"k-1"}}
+{"jsonrpc":"2.0","id":2,"result":{"kind":"ok","thread":{"thread":"01a227d1-86a9-74fa-bb85-65d3b4ee1ed6","name":"codex-b4ee1ed6","status":"running"},"prompt":{"turn_id":"t0001","delivery":"new_turn"}}}
 ```
 
 `events()` rides the same pipe as a subscription.
