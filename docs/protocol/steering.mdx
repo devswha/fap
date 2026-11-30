@@ -7,7 +7,7 @@ This page covers the ways a caller changes a thread while a turn runs or waits. 
 
 It covers two levels. The caller level is the SDK calls (`thread_send`, `thread_interrupt`, `thread_retract`, `thread_set_model`, `thread_set_reasoning`).
 
-The agent level is the FAP wire frames (`steer`, `ack`, `abort`, `turn_ended`). The host writes them to the agent's stdin and reads them from its stdout.
+The agent level is the frames on the agent wire (`steer`, `ack`, `abort`, `turn_ended`). The host writes `steer` and `abort` to the agent's stdin and reads the agent's answers from its stdout. If you only call agents, the caller level is all you need.
 
 The wire is defined in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts). The host reads the agent's frames in [fap-frames.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-frames.ts). The full protocol description is in [references/fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md), and every call's parameters are listed in [references/sdk.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/sdk.md).
 
@@ -84,28 +84,31 @@ What happens next depends on the thread and the agent.
 - A steer the runner hasn't settled within 10 s answers `pending` with a `receipt_path`.
 - A steer the runner couldn't offer answers `failed` with a `reason`.
 
-A settled steer answers the usual local receipt.
+A settled steer answers the usual local receipt. Here the steer went into the running turn, `t0002`.
 
 ```json
 {
+  "kind": "ok",
   "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6",
   "turn_id": "t0002",
   "delivery": "steer",
   "result_path": "<state dir>/threads/<id>/turns/t0002/result.json",
   "events_path": "<state dir>/threads/<id>/events.ndjson",
-  "watch_command": "OMO_HARNESS_STATE='<state dir>' bun '<skill>/scripts/cli.ts' watch <id> --from t0002"
+  "watch_command": "OMO_HARNESS_STATE='<state dir>' bun '<skill>/scripts/cli.ts' watch <id> --from t0002",
+  "address": "<machine>/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6"
 }
 ```
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `thread` | string | yes | The thread id. |
-| `turn_id` | string | yes | The slot the steer took. A steer takes the next turn number. |
+| `turn_id` | string | yes | With `delivery: "steer"` or `"uncertain"`, the running turn the steer went into. With `"follow_up"`, the new turn the message became. |
 | `delivery` | string | yes | `new_turn`, `steer`, `follow_up` or `uncertain`. `uncertain` is a steer that may or may not have reached the turn. |
-| `result_path` | string | yes | The slot's `result.json`, written once. |
+| `result_path` | string | yes | That turn's `result.json`, written once when the turn ends. |
 | `events_path` | string | yes | The thread's `events.ndjson`. |
-| `watch_command` | string | yes | A command to arm as a monitor. |
+| `watch_command` | string | yes | A command that follows that turn. Run it in the background to be woken when the turn ends. |
 | `transport` | string | no | `"cli"` for an `omo` thread driven through the omo CLI. |
+| `address` | string | yes | A complete `<machine>/<whole-thread-id>` to pass as the next call's `thread`. |
 
 A device thread's receipt has `device`, `remote_result_path` and `remote_events_path` in place of the two local paths.
 
@@ -125,6 +128,8 @@ The pending and failed answers look like this.
 | `receipt_path` | string | yes | Where the steer's receipt appears. |
 
 ### Where a steer ends up on disk
+
+Each turn has a numbered folder under the thread, `turns/t0001`, `turns/t0002` and so on, called a slot. A steer takes the next slot number too, even though it isn't a turn. With `t0002` running, a steer takes slot `t0003`, and the next message becomes turn `t0004`. So turn ids can skip a number. The receipt's `turn_id` names the turn that was steered.
 
 A steer's slot holds `steer.json` instead of `request.json`, and it ends with a `result.json` too.
 
@@ -147,8 +152,8 @@ When a steer reaches the running turn, the thread's event stream carries a `stee
 | `kind` | string | yes | Always `"steered"`. |
 | `seq` | number | yes | The event's position in the thread's log. |
 | `turn_id` | string | yes | The turn the event belongs to. |
-| `at` | | yes | When the event was stored. |
-| `steer_id` | | yes | The steer's id. |
+| `at` | string | yes | When the event was stored, as an ISO 8601 time. |
+| `steer_id` | string | yes | The steer's id, a UUID the host made for it. |
 
 ### Steer flow
 
@@ -221,6 +226,19 @@ The host accepts `success`, `error`, `canceled` and `interrupted`. Any other sta
 | `thread` | string | yes | Id, name, alias, or `<device>/<whole id>`. |
 | `turn_id` | string | no | Stop only this turn, if it's running. |
 | `all_scope` | boolean | no | Reach every workspace's threads. |
+
+```json
+{ "kind": "ok", "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6", "interrupted": true, "turn_id": "t0002", "status": "interrupted" }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | string | yes | `"ok"`. |
+| `thread` | string | yes | The thread id. |
+| `interrupted` | boolean | yes | Whether a running turn was stopped. `false` when no turn was running. |
+| `turn_id` | string | no | The turn that was stopped. |
+| `status` | string | no | That turn's status afterwards, `interrupted`. |
+| `reason` | string | no | `"session_only"`, from the omo CLI case below. |
 
 The call only stops a running turn. A queued or finished `turn_id` leaves all turns alone, so omit the id only when you mean to stop whichever turn is running.
 
@@ -328,11 +346,11 @@ sequenceDiagram
 |---|---|---|---|
 | `thread` | string | yes | Id, name, alias, or `<device>/<whole id>`. |
 | `level` | string | yes | `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, as the harness lists. |
-| `scope` | string | no | `session` or `turn`. Only `session` is honored, and `turn` is refused. |
+| `scope` | string | no | `session` or `turn`. Only `session` is honored. `turn` is refused with `unsupported`, reason `turn_scope_unsupported`. |
 | `idempotency_key` | string | no | A repeat with this key answers the first. |
 | `all_scope` | boolean | no | Reach every workspace's threads. |
 
-Both calls answer `{ kind: "ok", thread }`. On a FAP agent the new values reach the next process through `FAP_MODEL` and `FAP_REASONING`. A harness whose capabilities include `live_reconfigure: true` gets the change in the running conversation at its next turn.
+Both calls answer `{ kind: "ok", thread }`, where `thread` is the thread view with its new `model` or `reasoning`. On a FAP agent the new values reach the next process through `FAP_MODEL` and `FAP_REASONING`. A harness whose capabilities include `live_reconfigure: true` gets the change in the running conversation at its next turn.
 
 <img className="block dark:hidden" src="/images/diagrams/steering-4-light.svg" alt="steering-4 diagram" />
 <img className="hidden dark:block" src="/images/diagrams/steering-4-dark.svg" alt="steering-4 diagram" />
@@ -403,6 +421,7 @@ The caller starts a thread on an agent whose spec claims steer.
 ```
 
 ```js
+const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
 const harness = connect()
 const made = await harness.thread_create({ harness: "my-agent", prompt: "Refactor the client." })
 await harness.thread_send({ thread: made.thread.thread, message: "Keep the public API unchanged.", delivery: "steer" })
