@@ -251,7 +251,7 @@ The link speaks JSON-RPC 2.0, one object per line, with `"jsonrpc": "2.0"` on ev
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "hello", "params": { "versions": [1] } }
-{ "jsonrpc": "2.0", "id": 2, "method": "call", "params": { "op": "thread_read", "params": { "thread": "01a2..." } } }
+{ "jsonrpc": "2.0", "id": 2, "method": "call", "params": { "op": "thread_read", "params": { "thread": "01a2..." }, "selector": "exact" } }
 { "jsonrpc": "2.0", "id": 3, "method": "subscribe", "params": { "thread": "01a2...", "until_idle": true } }
 { "jsonrpc": "2.0", "id": 4, "method": "close", "params": {} }
 { "jsonrpc": "2.0", "method": "credit", "params": { "sub": 3, "n": 32 } }
@@ -265,9 +265,9 @@ The link speaks JSON-RPC 2.0, one object per line, with `"jsonrpc": "2.0"` on ev
 | `params.versions` | list of positive integers | on `hello` | The link versions the caller speaks |
 | `params.op` | string | on `call` | The call's name, such as `thread_read` |
 | `params.params` | object | on `call` | The call's own parameters |
-| `params.env_given` | boolean | no | Whether the client was made with `connect({ env })`. Sent only with the calls the registry marks for it |
+| `params.env_given` | boolean | on five ops | Whether the client was made with `connect({ env })`. `thread_create`, `thread_send`, `thread_interrupt`, `harnesses` and `models` must carry it |
 | `params.env` | object of strings | no | Values a client made with `connect({ env })` hands over |
-| `params.selector` | `"exact"` or `"bare"` | no | Whether a thread is named by its whole id |
+| `params.selector` | `"exact"` or `"bare"` | on thread ops | Whether a thread is named by its whole id. `thread_create` and every op that names a thread must carry it |
 | `params.thread` | string | on `subscribe` | The thread to follow |
 | `params.from_seq` | integer, 0 or more | no | Start at this `seq` |
 | `params.from_turn` | string | no | Start at this turn |
