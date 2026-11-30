@@ -45,6 +45,7 @@ Write an agent in one file, `echo.ts`. It reads one JSON object per line (a fram
 #!/usr/bin/env bun
 const emit = (f: object) => process.stdout.write(JSON.stringify(f) + "\n")
 for await (const line of console) {
+  if (line.trim() === "") continue // the read at end of input is an empty line
   const frame = JSON.parse(line)
   if (frame.type === "hello") emit({ type: "ready", id: frame.id })
   if (frame.type === "prompt") {
