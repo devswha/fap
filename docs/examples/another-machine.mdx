@@ -39,14 +39,14 @@ The receipt differs from a local one in two fields. `watch_command` still runs o
 
 ## When a call fails
 
-A call that can't get through answers `device_unavailable`. The thread is kept, the error says when the machine last answered, and `details.link.phase` says how far the call got.
+A call that can't get through answers `device_unavailable`. The thread is kept, and `details.link.phase` says how far the call got.
 
 | `details.link.phase` | Meaning | What to do |
 |---|---|---|
 | `not_reached` | The call can't have run. | Retry it. |
 | `unanswered` | The call was sent and no answer came back. It may have run. | Read the thread before you call again. |
 
-The difference matters for calls that change something. A write is never sent twice, so after an unanswered `thread_send` or `thread_create`, read the thread first. [Errors](/protocol/errors#link-failure-reasons) lists every reason.
+The difference matters for calls that change something. A write is never sent twice, so after an unanswered `thread_send` or `thread_create`, read the thread first. [Errors](/protocol/errors#link-failure-reasons) lists the link's reasons.
 
 ## How a call gets there
 

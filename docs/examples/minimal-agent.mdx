@@ -147,10 +147,10 @@ The kit can't run against a real agent, because it needs switches no real agent 
 - It honors the modes in `HARNESS_KIT_MODE`, such as `fail`, `hold` and `ignore_steer`, and the release file in `HARNESS_KIT_HOLD`.
 - It reports the kit's fixed token counts as its usage.
 
-[`fake-fap.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts) is a complete stand-in to copy. It's the agent on this page with those hooks added. Change one thing in your copy: the file imports the kit's protocol module by a path relative to the repo, which fails anywhere else. The kit hands every launch the module's absolute path in `HARNESS_KIT_PROTOCOL`, so import it from there.
+[`fake-fap.ts`](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/tests/support/fake-fap.ts) is a complete stand-in to copy. It's the agent on this page with those hooks added. Change one thing in your copy: the file imports the kit's protocol module by a path relative to the repo, which fails anywhere else. The kit hands every launch the module's absolute path in `HARNESS_KIT_PROTOCOL`, so replace the file's whole `import { ... } from "../../src/conformance/protocol.ts"` statement with this one. It names all nine things the file uses.
 
 ```ts
-const { recordLaunch, recordFact, modesOf, holdTurn, holdReply, FAIL_TEXT, KIT_USAGE } = await import(
+const { recordLaunch, recordFact, modesOf, holdTurn, holdReply, FAIL_TEXT, KIT_USAGE, BAD_JSON_ANSWER, TWO_JSON_ANSWER } = await import(
   process.env.HARNESS_KIT_PROTOCOL,
 )
 ```

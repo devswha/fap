@@ -13,12 +13,16 @@ Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, mes
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
 const fap = connect()
 
+// One key per piece of work. A create repeated with the same key answers the first thread,
+// even after that thread was closed, so each run of this script takes a key of its own.
+const run = process.argv[2] ?? crypto.randomUUID()
+
 const made = await fap.thread_create({
   harness: "claude",
   name: "refactor-dates",
   prompt: "Move the date helpers into src/date/ and keep the exports stable.",
   permission_preset: "accept-edits",
-  idempotency_key: "refactor-dates-1",
+  idempotency_key: `refactor-dates-${run}`,
 })
 if (made.kind === "error") throw new Error(`${made.error.code}: ${made.error.message} ${made.error.next_action ?? ""}`)
 
@@ -45,7 +49,7 @@ What each step does:
 
 | Step | Call | Notes |
 |---|---|---|
-| Create | `thread_create` | The `name` lets later calls say `"refactor-dates"` in place of the thread's id. The `idempotency_key` makes a retried create answer the first thread. |
+| Create | `thread_create` | The `name` lets later calls say `"refactor-dates"` in place of the thread's id, for as long as the thread is open. The `idempotency_key` makes a retried create answer the first thread. To retry a run, pass its key again as the script's argument. A run with a fixed key would get the first run's thread back, already closed, and its name no longer addresses anything. |
 | Wait and read | `thread_read` with `wait_ms` | The simplest way to wait. A caller with other work runs the receipt's `watch_command` in the background, as [Receipts and watching](/protocol/receipts) shows. |
 | Follow up | `thread_send` | Starts the next turn and answers a receipt with its `turn_id`. |
 | Steer | `thread_send` with `delivery: "steer"` | Adds guidance to the running turn. If no turn is running at that instant, because the new turn hasn't started yet or has already ended, the message is queued as a turn of its own and the receipt's `delivery` reads `follow_up`. |

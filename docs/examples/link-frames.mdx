@@ -9,42 +9,44 @@ The pipe is one long-lived connection to `cli.ts link serve` on the other machin
 
 ## The session
 
-The session below was captured from the reference host at commit `719e952`. It creates a thread on the echo agent from the [README](https://github.com/sisyphuslabs/fap#30-second-example), follows its one turn and closes the thread. Lines starting `>` are from the caller and lines starting `<` are from the host. The op list, the thread view, the receipt and the ids are cut short.
+The session below was captured from the reference host at commit `719e952`, through a pipe that logs both directions. The script behind it calls `device("build-box").thread_create({ harness: "echo", prompt: "hi" })` on the echo agent from the [README](https://github.com/sisyphuslabs/fap#30-second-example), follows the thread with `events({ thread, replay: true, until_idle: true })`, closes the thread and closes the client. Lines starting `>` are from the caller and lines starting `<` are from the host. Three things are cut to `...`: the op list, the `origin` object, and the rest of the thread view and the receipt.
 
 ```text
 > {"jsonrpc":"2.0","id":1,"method":"hello","params":{"versions":[1]}}
-< {"jsonrpc":"2.0","id":1,"result":{"link":1,"ops":["thread_create","thread_send","thread_read","thread_close"],"access":"full","preset_ceiling":"full-access","host_id":"3f1c2a9e-7b44-4d0e-9a51-2c8e6f0b1d77","skill_head":"719e952"}}
-> {"jsonrpc":"2.0","id":2,"method":"call","params":{"op":"thread_create","params":{"harness":"echo","prompt":"hi"},"env_given":false,"selector":"bare"}}
-< {"jsonrpc":"2.0","id":2,"result":{"kind":"ok","thread":{"thread":"01a2c0de-0000-7000-8000-000000000001","name":"echo-00000001","harness":"echo","status":"running"},"prompt":{"thread":"01a2c0de-0000-7000-8000-000000000001","turn_id":"t0001","delivery":"new_turn"}}}
-> {"jsonrpc":"2.0","id":3,"method":"subscribe","params":{"thread":"01a2c0de-0000-7000-8000-000000000001","replay":true,"until_idle":true,"selector":"exact"}}
-< {"jsonrpc":"2.0","id":3,"result":{"sub":3}}
+< {"jsonrpc":"2.0","id":1,"result":{"link":1,"ops":[...],"access":"full","preset_ceiling":"full-access","host_id":"34be2a22-a46d-4c98-a6ed-e4b80ce62b2e","skill_head":"719e952"}}
+> {"jsonrpc":"2.0","id":2,"method":"call","params":{"op":"thread_create","params":{"harness":"echo","prompt":"hi","name":"echo-b16fb729","idempotency_key":"01a22cf1-40dd-753b-bc4a-13d4b16fb729","origin":{...}},"env_given":false,"selector":"bare"}}
+< {"jsonrpc":"2.0","id":2,"result":{"kind":"ok","thread":{"thread":"01a22cf1-4229-774f-8b71-3899b6738b0f","name":"echo-b16fb729","harness":"echo","status":"running",...},"prompt":{"thread":"01a22cf1-4229-774f-8b71-3899b6738b0f","turn_id":"t0001","delivery":"new_turn",...}}}
+> {"jsonrpc":"2.0","id":3,"method":"subscribe","params":{"thread":"01a22cf1-4229-774f-8b71-3899b6738b0f","replay":true,"until_idle":true,"selector":"exact"}}
 > {"jsonrpc":"2.0","method":"credit","params":{"sub":3,"n":64}}
+< {"jsonrpc":"2.0","id":3,"result":{"sub":3}}
 < {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"cursor","seq":0}}}
-< {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":1,"turn_id":"t0001","at":"2026-01-01T00:00:00.000Z","kind":"turn_started","model":"default"}}}
-< {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":2,"turn_id":"t0001","at":"2026-01-01T00:00:00.033Z","kind":"assistant","text":"echo: hi"}}}
-< {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":3,"turn_id":"t0001","at":"2026-01-01T00:00:00.034Z","kind":"turn_ended","status":"success","response":"echo: hi"}}}
+< {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":1,"turn_id":"t0001","at":"2026-11-30T14:52:18.433Z","kind":"turn_started","model":"default"}}}
+< {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":2,"turn_id":"t0001","at":"2026-11-30T14:52:18.476Z","kind":"assistant","text":"echo: hi"}}}
+< {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"seq":3,"turn_id":"t0001","at":"2026-11-30T14:52:18.477Z","kind":"turn_ended","status":"success","response":"echo: hi"}}}
 < {"jsonrpc":"2.0","method":"event","params":{"sub":3,"event":{"kind":"idle"}}}
 < {"jsonrpc":"2.0","method":"end","params":{"sub":3}}
-> {"jsonrpc":"2.0","id":4,"method":"call","params":{"op":"thread_close","params":{"thread":"01a2c0de-0000-7000-8000-000000000001"},"selector":"exact"}}
-< {"jsonrpc":"2.0","id":4,"result":{"kind":"ok","thread":"01a2c0de-0000-7000-8000-000000000001","closed":true,"reason":"closed","canceled_turns":[]}}
+> {"jsonrpc":"2.0","id":4,"method":"call","params":{"op":"thread_close","params":{"thread":"01a22cf1-4229-774f-8b71-3899b6738b0f"},"selector":"exact"}}
+< {"jsonrpc":"2.0","id":4,"result":{"kind":"ok","thread":"01a22cf1-4229-774f-8b71-3899b6738b0f","closed":true,"reason":"closed","canceled_turns":[]}}
 > {"jsonrpc":"2.0","id":5,"method":"close","params":{}}
-< {"jsonrpc":"2.0","id":5,"result":{}}
 ```
+
+The capture ends there, because this caller ended the pipe as soon as it had written `close`. A host that still gets to answer writes `{"jsonrpc":"2.0","id":5,"result":{}}`.
 
 ## Line by line
 
 | Lines | Frame | What happens |
 |---|---|---|
 | 1 and 2 | `hello` | The caller opens with the link versions it speaks. The host answers with its version, the ops it has, and its host id. Any other frame before `hello` closes the pipe. |
-| 3 and 4 | `call` | The caller runs one op. `params.params` holds the op's own parameters, and the `result` is the op's own answer, `{ kind: "ok", ... }` or `{ kind: "error", ... }`. |
-| 5 and 6 | `subscribe` | The caller asks for a thread's events. The subscription is known by the request's id, here 3. |
-| 7 | `credit` | The caller grants the host 64 events. A line without an `id` is a notification and gets no reply. |
+| 3 and 4 | `call` | The caller runs one op. `params.params` holds the op's own parameters, and the `result` is the op's own answer, `{ kind: "ok", ... }` or `{ kind: "error", ... }`. For a create on another machine the SDK adds an `idempotency_key` when the caller passed none, a `name` built from the key's last 8 characters, and `origin`, which says who creates the thread. |
+| 5 | `subscribe` | The caller asks for a thread's events. The subscription is known by the request's id, here 3. |
+| 6 | `credit` | The caller grants the host 64 events, without waiting for the reply to its subscribe. A line without an `id` is a notification and gets no reply. The host sends no event before it has credit. |
+| 7 | reply | The host answers the subscribe with `{ sub: 3 }`. |
 | 8 | `event` | The first event is always a cursor. Its `seq` is 0, so the events that follow start at 1. |
 | 9 to 11 | `event` | The turn's events, each with `seq`, `turn_id` and `at`. |
 | 12 | `event` | `idle` ends a subscription opened with `until_idle`. It carries no `seq`. |
 | 13 | `end` | The host closes the subscription. An `end` with an `error` means it ended on a refusal. |
 | 14 and 15 | `call` | A second op on the same pipe. Request ids only go up and are never reused. |
-| 16 and 17 | `close` | The caller says it's done, and the host stops once what's under way has settled. |
+| 16 | `close` | The caller says it's done, and the host stops once what's under way has settled. Its reply is `{}`. |
 
 ## What a call frame must carry
 
@@ -52,8 +54,8 @@ Beside the op's own parameters, a `call` frame carries facts about the caller. T
 
 | Field | Needed on | Meaning | Without it |
 |---|---|---|---|
-| `selector` | `thread_create` and every op that names a thread | `"exact"` when `thread` is the whole id, `"bare"` when it may be a name or a prefix | `unsupported`, reason `device_skill_outdated` |
-| `env_given` | `thread_create`, `thread_send`, `thread_interrupt`, `harnesses` and `models` | Whether the calling client was made with `connect({ env })` | `invalid_arguments`, reason `caller_outdated` |
+| `selector` | `thread_create`, `thread_receipt` and every op that names a thread | `"exact"` when `thread` is the whole id, `"bare"` when it may be a name or a prefix | `unsupported`, reason `device_skill_outdated` |
+| `env_given` | `thread_create`, `thread_send`, `thread_interrupt`, `harnesses`, `models` and the internal `thread_receipt` | Whether the calling client was made with `connect({ env })` | `invalid_arguments`, reason `caller_outdated` |
 | `env` | The ops the registry marks for it, from a client made with `connect({ env })` | The values that client hands over | Nothing is handed over |
 
 On `subscribe`, `selector` is optional.
