@@ -56,7 +56,7 @@ The spec field `steer` is a boolean. It's optional, and a spec without it doesn'
 |---|---|---|---|
 | `steer` | boolean | no | The agent answers `steer` frames. It's always false over a terminal (`wire: "terminal"`). |
 
-A spec whose `steer` isn't `true` or `false` is rejected with the reason `steer: must be true or false`.
+A spec whose `steer` isn't `true` or `false` is rejected with the reason `FAP spec: steer: must be true or false`.
 
 ### Sending a steer from the caller
 
@@ -79,7 +79,8 @@ Callers steer with `thread_send` and `delivery: "steer"`.
 What happens next depends on the thread and the agent.
 
 - A harness without steer answers `unsupported`, and `next_action` tells you to send `follow_up` or interrupt first.
-- With no running turn, the steer is queued as a follow-up.
+- With no running turn, the steer is queued as a turn of its own and the receipt's `delivery` reads `follow_up`. A turn that's queued but hasn't started counts as not running, so a steer sent right after a send lands here too.
+- With `expected_turn_id`, a steer for a turn that isn't running is refused with `expected_turn_mismatch` instead. Pass it whenever the message only makes sense inside that turn, and check `delivery` when you don't.
 - A steer the runner settles in time answers a receipt.
 - A steer the runner hasn't settled within 10 s answers `pending` with a `receipt_path`.
 - A steer the runner couldn't offer answers `failed` with a `reason`.
@@ -115,12 +116,13 @@ A device thread's receipt has `device`, `remote_result_path` and `remote_events_
 The pending and failed answers look like this.
 
 ```json
-{ "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6", "delivery": "steer", "status": "pending", "receipt_path": "<path>" }
-{ "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6", "delivery": "steer", "status": "failed", "reason": "<why>", "receipt_path": "<path>" }
+{ "kind": "ok", "address": "<machine>/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6", "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6", "delivery": "steer", "status": "pending", "receipt_path": "<path>" }
+{ "kind": "ok", "address": "<machine>/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6", "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6", "delivery": "steer", "status": "failed", "reason": "<why>", "receipt_path": "<path>" }
 ```
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
+| `address` | string | yes | The complete `<machine>/<whole-thread-id>`, as in a receipt. |
 | `thread` | string | yes | The thread id. |
 | `delivery` | string | yes | Always `"steer"`. |
 | `status` | string | yes | `"pending"` or `"failed"`. |
@@ -240,7 +242,9 @@ The host accepts `success`, `error`, `canceled` and `interrupted`. Any other sta
 | `status` | string | no | That turn's status afterwards, `interrupted`. |
 | `reason` | string | no | `"session_only"`, from the omo CLI case below. |
 
-The call only stops a running turn. A queued or finished `turn_id` leaves all turns alone, so omit the id only when you mean to stop whichever turn is running.
+The call only stops a running turn. A queued or finished `turn_id` leaves all turns alone, so omit the id only when you mean to stop whichever turn is running. The call doesn't check that the thread has such a turn: an id it never had, or a string that is no turn id, also answers `interrupted: false`.
+
+The call returns once the turn has stopped, which can take up to the kill delay below.
 
 The omo CLI can only stop a session. With a matching local turn id it sends nothing and answers `interrupted: false` with `reason: "session_only"`. An unconfirmed stop answers `delivery_unknown`.
 
@@ -386,7 +390,7 @@ Every call answers `{ kind: "ok", ... }` or `{ kind: "error", error: { code, mes
 | `message_too_large` | `thread_send` | The message is over 32768 bytes | Put the text in a file and name the file |
 | `idempotency_conflict` | Any call with `idempotency_key` | The key was used before with other arguments | Use a new key, or repeat the first arguments |
 | `model_not_found`, `model_ambiguous` | `thread_set_model` | Model resolution failed | Pick an id from `models({ harness })` |
-| `thinking_level_unsupported` | `thread_set_reasoning` | Model resolution failed for that level | Pick a level the harness lists |
+| `thinking_level_unsupported` | `thread_set_reasoning` on an `omo` thread | omo's own thread tools refused the level for the session's model. The host itself answers `unsupported` for a level the harness doesn't list | Pick a level that model takes |
 | `closed` | Any call here | The thread is closing or archived | Create a new thread |
 | `driver_changed` | Any call here | The spec or driver file changed since the thread was created | Restore the file or create a new thread |
 | `device_unavailable` | Any call on a device thread, or `thread_interrupt` with an unconfirmed stop | The machine didn't answer. With `details.reason: "delivery_unknown"` the call may have run | Read the thread before calling again. The thread is kept |
@@ -397,7 +401,7 @@ The agent wire is version 1. The version appears in three places.
 
 | Where | Field | Value |
 |---|---|---|
-| Spec file | `fap` | Must be `1`. Any other value rejects the file with `fap: must be 1`, and it shows under `rejected` in `harnesses()` |
+| Spec file | `fap` | Must be `1`. Any other value rejects the file with the reason `FAP spec: fap: must be 1`, and it shows under `rejected` in `harnesses()` |
 | `hello` frame | `fap` | `1`. The agent answers `{ type: "ready", id }` once it can take a prompt |
 | Launch environment | `FAP_VERSION` | `1` |
 
@@ -407,7 +411,7 @@ Unknown frames are ignored. A line on stdout that isn't JSON is ignored, and an 
 
 Unknown fields are ignored too. The host reads only the fields it knows from each frame, so an extra field on a `steer` ack or a `turn_ended` changes nothing.
 
-The pipe route between machines has its own version. Its `hello` sends `{ versions: [1] }`, and a host that speaks another link version answers `unsupported` with reason `link_version`. That route is stricter. A line carrying a key no frame has isn't a frame, and the host closes the pipe on it. See [references/link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md) for the details.
+The pipe route between machines has its own version. Its `hello` sends `{ versions: [1] }`, and when the host answers another link version the caller refuses the call with `unsupported` and reason `link_version`. That route is stricter. A line carrying a key no frame has isn't a frame, and the host closes the pipe on it. See [references/link.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/link.md) for the details.
 
 ## Worked example
 
@@ -424,8 +428,24 @@ The caller starts a thread on an agent whose spec claims steer.
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
 const fap = connect()
 const made = await fap.thread_create({ harness: "my-agent", prompt: "Refactor the client." })
-await fap.thread_send({ thread: made.thread.thread, message: "Keep the public API unchanged.", delivery: "steer" })
+const thread = made.thread.thread
+const turn = made.prompt.turn_id
+
+// A steer only lands in a running turn, and this one is still queued. Wait for it to start.
+for await (const event of fap.events({ thread, from_turn: turn })) {
+  if (event.kind === "turn_started") break
+}
+
+const steer = await fap.thread_send({
+  thread,
+  message: "Keep the public API unchanged.",
+  delivery: "steer",
+  expected_turn_id: turn,
+})
+// steer.delivery is "steer". Had the turn already ended, the send answers expected_turn_mismatch.
 ```
+
+Without the wait, the steer arrives while the first turn is still queued, and the message runs as a second turn with `delivery: "follow_up"`.
 
 The host writes the steer and waits for the matching ack.
 
