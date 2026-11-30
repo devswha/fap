@@ -1,7 +1,7 @@
 <div align="center">
 
 # FAP: For Agent Protocol
-For Agent Protocol. One wire for running coding agents in the background, on this machine or another one.
+One protocol for running coding agents in the background, on this machine or another one.
 
 [![Spec](https://img.shields.io/badge/spec-v1-0b7285)](docs/protocol/overview.mdx)
 [![Status](https://img.shields.io/badge/status-draft-orange)](docs/protocol/roadmap.mdx)
@@ -14,11 +14,11 @@ For Agent Protocol. One wire for running coding agents in the background, on thi
 
 ## Why FAP
 
-A caller wants an agent to do some work and tell it when it's done. The agent might be Claude Code, Codex, an ACP agent, a terminal UI or something you wrote last night. It might run on your laptop or on another machine across the network. FAP is the contract between those two sides.
+A caller is a program that wants an agent to do some work and tell it when it's done. The agent might be Claude Code, Codex, an ACP agent, a terminal UI or something you wrote last night. It might run on your laptop or on another machine across the network. FAP is the contract between those two sides.
 
-The caller uses one set of thread calls. It creates a thread, sends it a message (each message starts or queues a turn), reads the answer, steers the running turn and closes the thread. The agent speaks one line-delimited JSON wire on stdin and stdout.
+Between them sits a host, the program that starts agent processes, keeps their conversations and records what they report. The caller talks to the host with one set of thread calls. It creates a thread (one conversation with one agent), sends it a message, reads the answer, steers the running turn and closes the thread. The agent talks to the host in JSON, one object per line on its stdin and stdout.
 
-Neither side needs code from the other. A link is the connection between two FAP hosts, and the same calls reach a thread on another machine through it.
+Neither side needs code from the other. The same calls also reach a host on another machine, through a connection called a link.
 
 | | FAP | [ACP](https://agentclientprotocol.com) | MCP |
 |---|---|---|---|
@@ -31,7 +31,15 @@ FAP borrows ACP's ideas where they fit and tracks every stable ACP row in a [cov
 
 ## 30-second example
 
-Write an agent in one file. It reads frames on stdin and writes frames on stdout:
+The example needs [Bun](https://bun.sh) 1.4 or newer and the reference host, [omo-harness](https://github.com/sisyphuslabs/omo-harness-skill), linked at the path the SDK is imported from:
+
+```sh
+gh repo clone sisyphuslabs/omo-harness-skill ~/.omo-harness-skill-src
+mkdir -p ~/.agents/skills ~/.config/omo-harness/drivers
+ln -sfn ~/.omo-harness-skill-src ~/.agents/skills/omo-harness
+```
+
+Write an agent in one file, `echo.ts`. It reads one JSON object per line (a frame) on stdin and writes frames on stdout:
 
 ```ts
 #!/usr/bin/env bun
@@ -47,20 +55,21 @@ for await (const line of console) {
 }
 ```
 
-Describe it with a spec file in `~/.config/omo-harness/drivers/echo.json`. The host reads every spec file in that folder and lists each agent it finds in `harnesses()`:
+Describe it with a spec file, `~/.config/omo-harness/drivers/echo.json`. The host reads every spec file in that folder and lists each agent it finds in `harnesses()`. Put the real path to `echo.ts` in `command`:
 
 ```json
 { "fap": 1, "id": "echo", "label": "Echo", "wire": "fap", "command": ["bun", "/path/to/echo.ts"] }
 ```
 
-Call it from any Bun script:
+Call it from any Bun script. `harness` is the spec's `id`, and `made.thread.thread` is the new thread's id:
 
 ```js
 const { connect } = await import(`${process.env.HOME}/.agents/skills/omo-harness/scripts/sdk.ts`)
 const fap = connect()
 const made = await fap.thread_create({ harness: "echo", prompt: "hi" })
 const read = await fap.thread_read({ thread: made.thread.thread, wait_ms: 30_000 })
-// read.turn.response === "echo: hi"
+console.log(read.turn.response) // echo: hi
+await fap.thread_close({ thread: made.thread.thread })
 ```
 
 The full walk-through is in [Examples: a minimal agent](docs/examples/minimal-agent.mdx).
@@ -69,7 +78,7 @@ The full walk-through is in [Examples: a minimal agent](docs/examples/minimal-ag
 
 Callers talk to a FAP host with `thread_*` calls. The host keeps threads, turns and an event log where each event has a sequence number (`seq`).
 
-The host drives each agent over its wire. Two hosts talk to each other over a link.
+The host drives each agent over its wire, and calls reach a host on another machine over a link.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/readme-dark.svg">
@@ -101,7 +110,7 @@ More detail is in [Architecture](docs/get-started/architecture.mdx).
 
 ## Status
 
-FAP v1 is what the reference implementation runs today. Pages in the docs mark anything that isn't built yet with a Planned callout.
+FAP v1 is a draft, and it's what the reference implementation runs today. Pages in the docs mark anything that isn't built yet with a Planned callout.
 
 | Piece | Status |
 |---|---|
@@ -124,12 +133,12 @@ See the [roadmap](docs/protocol/roadmap.mdx) for details.
 | Libraries | [TypeScript](docs/libraries/typescript.mdx) |
 | Examples | [Minimal agent](docs/examples/minimal-agent.mdx), [Spec files](docs/examples/spec-files.mdx), [Calling from code](docs/examples/calling-from-code.mdx), [Another machine](docs/examples/another-machine.mdx), [Link frames](docs/examples/link-frames.mdx) |
 
-
+New to FAP? Read the [Introduction](docs/get-started/introduction.mdx), then build the [minimal agent](docs/examples/minimal-agent.mdx). The machine-readable list of calls is in [`schema/ops.json`](schema/ops.json), and `npx mint dev` in `docs/` previews the site.
 
 ## Reference implementation
 
-[omo-harness](https://github.com/sisyphuslabs/omo-harness-skill) is the reference host. It runs agents such as Claude Code and Codex through FAP. Every example in the docs links to the file it came from at commit `719e952`.
+[omo-harness](https://github.com/sisyphuslabs/omo-harness-skill) is the reference host. It runs agents such as Claude Code and Codex through FAP. The docs describe it at commit `719e952`, and every source link points at that commit.
 
 ## License
 
-See [LICENSE](LICENSE) for the license.
+MIT. See [LICENSE](LICENSE).
