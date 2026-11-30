@@ -3,11 +3,13 @@ title: "Spec files"
 description: "Attach an agent without writing a driver"
 ---
 
-FAP (for agent protocol) is the one protocol this skill speaks. You can attach an agent without writing any code in this repo. A JSON spec file `<id>.json` in `~/.config/omo-harness/drivers/` (or a folder named by `OMO_HARNESS_DRIVERS`) makes the agent appear in `harnesses()`, the call that lists the agents this machine can run.
+A spec file attaches an agent to the host without any code in the host. It's a JSON file named `<id>.json` in `~/.config/omo-harness/drivers/`, or in a folder named by `OMO_HARNESS_DRIVERS`. Once it's there, the agent appears in `harnesses()`, the call that lists the agents a machine can run, and callers start threads on it with `harness: "<id>"`.
+
+A spec's `wire` says how the host talks to the agent, and there are two.
 
 ## An agent that speaks FAP
 
-Here `wire` is `fap`. The agent reads and writes FAP frames, one JSON object per line, on its stdin and stdout. The frames are described in [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md).
+Here `wire` is `fap`. The agent reads and writes FAP frames, one JSON object per line, on its stdin and stdout. The frames are described in [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md), and [A minimal agent](/examples/minimal-agent) writes one.
 
 ```json
 { "fap": 1, "id": "my-agent", "label": "My agent", "wire": "fap",
@@ -20,30 +22,51 @@ Here `wire` is `fap`. The agent reads and writes FAP frames, one JSON object per
 { "fap": 1, "id": "agy-tui", "label": "agy's terminal UI", "wire": "terminal", "command": ["agy"] }
 ```
 
-Here `wire` is `terminal`. The bundled bridge speaks FAP for the agent: it runs the agent in a herdr-core terminal and types the message in. It waits until herdr-core reports the agent idle, then reads the answer from the screen. It offers only the `full-access` permission preset (the `permission_preset` a caller passes to `thread_create`) and no reasoning levels, because the bridge can't answer the agent's dialogs. The bridge's code is in [hc-terminal.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/bridges/hc-terminal.ts).
+Here `wire` is `terminal`, for an agent that has no machine interface at all. The bundled bridge speaks FAP for it. The bridge runs the agent in a terminal of herdr-core (`hc`), a terminal multiplexer, and types the message in. It waits until herdr-core reports the agent idle, then reads the answer from the screen.
+
+A terminal agent has three limits.
+
+- It needs herdr-core on the machine, and the agent must be one herdr-core reports a status for.
+- It offers only the `full-access` permission preset and no reasoning levels, because the bridge can't answer the agent's dialogs.
+- It reports text only. The bridge sees the answer on the screen and none of the agent's tool calls.
+
+The bridge's code is in [hc-terminal.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/bridges/hc-terminal.ts).
 
 ## Fields
 
 | Field | Required | Meaning |
 |---|---|---|
 | `fap` | yes | The protocol version, which must be `1` |
-| `id` | yes | 2 to 32 of `a-z 0-9 -`, starting with a letter |
-| `label` | yes | display name |
+| `id` | yes | The harness id callers pass. 2 to 32 of `a-z 0-9 -`, starting with a letter |
+| `label` | yes | A display name |
 | `wire` | yes | `fap` or `terminal` |
-| `command` | yes | The agent's argv, a non-empty list of strings. A first word that isn't a path is looked up on PATH. |
-| `default_model` | | model when the caller passes none |
-| `steer`, `resume` | | `true` or `false`. `steer` says the agent answers `steer` frames and is always false over a terminal. `resume` says the agent can continue an earlier conversation. It sends a `session` frame during a turn, and the next process gets that id back in the `FAP_SESSION` environment variable. |
+| `command` | yes | The agent's argv, a non-empty list of strings. A first word that isn't a path is looked up on `PATH`. When the first word is an interpreter such as `bun`, `node`, `python3` or `sh` and the second is a path, that script is the agent |
+| `default_model` | | The model when the caller passes none. Without it, the agent gets `default` |
+| `steer` | | `true` or `false`. Says the agent answers `steer` frames. Always false over a terminal |
+| `resume` | | `true` or `false`. Says the agent can continue an earlier conversation. It sends a `session` frame during a turn, and the next process gets that id back in the `FAP_SESSION` environment variable |
 | `usage` | | What the agent's `usage` frames carry: `tokens` (the default), `tokens+cost` or `none` |
-| `env` | | Extra environment variables, an object of strings |
+| `env` | | Extra environment variables for the agent, an object of strings |
 
-A file that fails to load shows up under `rejected` in `harnesses()`, naming the field at fault.
+Only switch on `steer` and `resume` when the agent really supports them. A capability that's on but fails at runtime is a bug that callers will hit.
+
+## Check that it loaded
+
+```js
+const list = await fap.harnesses()
+console.log(list.harnesses.find((row) => row.id === "my-agent"))
+console.log(list.rejected)
+```
+
+A spec that loaded is a row with `origin: "external"`, and `available` says whether its command was found. A file that failed to load shows up under `rejected` with a reason that names the field at fault.
+
+```json
+{ "path": "/home/me/.config/omo-harness/drivers/broken.json", "reason": "FAP spec: fap: must be 1" }
+```
+
+A thread is pinned to the spec file it was created with. If you edit or remove the file, calls on that thread answer `driver_changed`, so restore the file or create a new thread.
 
 ## A TypeScript driver
 
-For full control, a `<id>.ts` file exports `driver(kit)` built with `kit.rpcDriver` (one process per runner) or `kit.printDriver` (one process per turn).
+When a spec file isn't enough, a `<id>.ts` file in the same folder can export `driver(kit)`. It's built with `kit.rpcDriver`, which runs one process per runner, or `kit.printDriver`, which runs one process per turn.
 
 The built-in drivers in [scripts/src/drivers/](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/drivers) are the examples, and [attach-a-harness.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/attach-a-harness.md) walks through one.
-
-
-
-Only switch on capabilities like `steer` and `resume` that the agent really supports. A capability that's on but fails at runtime is a bug in the driver.
