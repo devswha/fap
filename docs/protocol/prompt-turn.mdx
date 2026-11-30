@@ -5,7 +5,7 @@ description: "One prompt, its events, and its ending"
 
 A turn starts with a prompt and ends with one `turn_ended`. Nothing about the turn comes after that frame.
 
-This page covers both ends of a turn. A caller sends a message with `thread_send`, and the host hands it to the agent over the agent wire as a `prompt` frame.
+This page covers both ends of a turn. A caller sends a message with `thread_send`, and the host hands it to the agent over the agent wire as a `prompt` frame. The agent reports its work in event frames and ends the turn, and the caller reads the result with `thread_read`.
 
 The agent wire is described in full in [fap.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/fap.md), and its frames are listed in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/scripts/src/driver/fap-spec.ts).
 
@@ -151,7 +151,7 @@ A send on this machine answers with a receipt.
 | `address` | string | yes | A complete `<machine>/<whole-thread-id>` to pass as the next call's `thread`. |
 | `warning` | string | no | Set when the local receipt cache wasn't updated. |
 
-A send to a thread on another machine answers a device receipt instead. Like the local one, it also carries `address`, which the example below leaves out.
+A send to a thread on another machine answers a device receipt instead. Its two paths name files on that machine.
 
 ```json
 {
@@ -162,7 +162,8 @@ A send to a thread on another machine answers a device receipt instead. Like the
   "delivery": "new_turn",
   "remote_result_path": "<remote state_dir>/threads/<id>/turns/t0002/result.json",
   "remote_events_path": "<remote state_dir>/threads/<id>/events.ndjson",
-  "watch_command": "OMO_HARNESS_STATE='<state_dir>' bun '<this skill>/scripts/cli.ts' watch 'build-box/<thread>' --from 't0002'"
+  "watch_command": "OMO_HARNESS_STATE='<state_dir>' bun '<this skill>/scripts/cli.ts' watch 'build-box/<thread>' --from 't0002'",
+  "address": "build-box/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6"
 }
 ```
 
@@ -174,7 +175,8 @@ A send to a thread on another machine answers a device receipt instead. Like the
 | `delivery` | string | yes | As in the local receipt. |
 | `remote_result_path` | string | yes | The turn's `result.json`, a file on that machine. |
 | `remote_events_path` | string | yes | The thread's events, a file on that machine. |
-| `watch_command` | string | yes | A command for the caller's machine. It follows the thread through the Link, the connection that carries calls to another machine. |
+| `watch_command` | string | yes | A command for the caller's machine. It follows the thread through the link, the connection that carries calls to another machine. |
+| `address` | string | yes | As in the local receipt. |
 
 A steer can also answer `{ thread, delivery: "steer", status: "pending", receipt_path }` or `status: "failed"` with a `reason`. [Steering](/protocol/steering) covers those.
 
@@ -202,7 +204,7 @@ sequenceDiagram
 
 </Accordion>
 
-Never poll for the end of a turn. Arm `watch_command` as a monitor, as [monitors.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/monitors.md) shows, then read the thread.
+Never poll for the end of a turn. Run `watch_command` in the background and read the thread when it exits. [Receipts and watching](/protocol/receipts) shows how, and [monitors.md](https://github.com/sisyphuslabs/omo-harness-skill/blob/719e952/references/monitors.md) is the reference.
 
 ## The prompt frame
 
@@ -380,13 +382,78 @@ sequenceDiagram
 |---|---|---|---|
 | `type` | string | yes | `abort`. The agent ends the turn with `turn_ended` status `interrupted`. |
 
-The turn the caller reads afterwards has a status of `queued`, `running`, `success`, `error`, `canceled`, `interrupted` or `lost`. `lost` means the runner died and couldn't recover the turn, so send the message again.
+## Reading a turn
+
+`thread_read` answers with the thread, its transcript and its newest turn. With `wait_ms` it first waits for the thread's turns to end.
+
+```json
+{ "thread": "fix-date", "wait_ms": 120000 }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `thread` | string | yes | Id, name, alias, or `<device>/<whole id>`. |
+| `wait_ms` | number | no | Wait up to this long for the thread's turns to end, then read. From 1 to 600000. |
+| `max_bytes` | number | no | How much transcript to return. Default 131072, at most 1048576. |
+| `cursor` | string | no | An earlier read's `next_cursor`, to page toward older items. |
+| `all_scope` | boolean | no | Reach every workspace's threads. |
+
+```json
+{
+  "kind": "ok",
+  "address": "<machine>/01a227d1-86a9-74fa-bb85-65d3b4ee1ed6",
+  "thread": { "thread": "01a227d1-86a9-74fa-bb85-65d3b4ee1ed6", "name": "fix-date", "status": "idle", "turns": 2, "queued": 0 },
+  "items": [
+    { "seq": 1, "turn_id": "t0001", "role": "user", "content": "Fix the failing test in src/date.ts" },
+    { "seq": 2, "turn_id": "t0001", "role": "assistant", "content": "Fixed. The parser dropped the timezone." },
+    { "seq": 3, "turn_id": "t0002", "role": "user", "content": "Also add a regression test" },
+    { "seq": 4, "turn_id": "t0002", "role": "assistant", "content": "Done. Test added in src/date.test.ts." }
+  ],
+  "truncated": false,
+  "turn": {
+    "turn_id": "t0002",
+    "status": "success",
+    "result_path": "<state_dir>/threads/<id>/turns/t0002/result.json",
+    "events_path": "<state_dir>/threads/<id>/events.ndjson",
+    "response": "Done. Test added in src/date.test.ts.",
+    "usage": { "input_tokens": 1200, "output_tokens": 310, "thinking_tokens": 90, "cache_read_tokens": 800, "total_tokens": 2400 },
+    "failures": { "count": 0, "since_last_edit": 0 }
+  },
+  "wait": { "waited_ms": 662, "ended": true }
+}
+```
+
+The `thread` object is cut short here. [Thread setup](/protocol/thread-setup#thread_create-response) lists all of its fields.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `address` | string | yes | A complete `<machine>/<whole-thread-id>` to pass as the next call's `thread`. |
+| `thread` | object | yes | The thread view. |
+| `items` | list of objects | yes | Transcript entries, the newest that fit `max_bytes`. Each is `{ seq, turn_id, role, content, name? }`, with `role` one of `user`, `assistant` or `tool`. |
+| `truncated` | boolean | yes | `true` when older items were left out. |
+| `next_cursor` | string | no | Present with `truncated`. Pass it as `cursor` to read the older items. |
+| `turn` | object | no | The newest turn. Absent on a thread that has no turn yet. |
+| `turn.turn_id` | string | yes | The turn's id. |
+| `turn.status` | string | yes | `queued`, `running`, `success`, `error`, `canceled`, `interrupted` or `lost`. |
+| `turn.result_path`, `turn.events_path` | string | yes | The turn's `result.json` and the thread's event log. A turn on another machine has `remote_result_path` and `remote_events_path` instead. |
+| `turn.summary` | string | no | The `summary` the message was sent with. |
+| `turn.response` | string | no | The turn's answer, once it has ended. |
+| `turn.error` | string | no | What went wrong. |
+| `turn.structured_output`, `turn.structured_error` | any JSON, string | no | The result of a `json_schema`, or why the answer didn't satisfy it. |
+| `turn.usage` | object | no | `{ input_tokens, output_tokens, thinking_tokens, cache_read_tokens, cache_write_tokens?, total_tokens }`. |
+| `turn.cost_usd` | number | no | The turn's cost, when the agent reports one. |
+| `turn.duration_seconds` | number | no | How long the turn ran. |
+| `turn.failures` | object | no | The turn's failed tool calls, `{ count, since_last_edit }`. See [Tool calls](/protocol/tool-calls). |
+| `turn.checks` | list of objects | no | The receipts of the thread's `checks`, when it has any. |
+| `wait` | object | no | Present with `wait_ms`. `{ waited_ms, ended }`, where `ended` says whether the turns ended within the wait. |
+
+A turn's status moves from `queued` to `running` to one of five endings. `success`, `error` and `interrupted` come from the agent's `turn_ended`. `canceled` is a queued turn that was retracted or dropped by a forced close, or a turn the agent itself ended as `canceled`. `lost` means the runner died and couldn't recover the turn, so send the message again.
 
 ## The first message
 
-The first message of a conversation carries a context paragraph ahead of the caller's text. It's ordinary prompt text that says which thread started the agent and where to look when the brief leaves something out.
+When a thread has a parent, the first message of its conversation carries a context paragraph ahead of the caller's text. A thread has a parent when it's created from inside an omo session, or when the create names one in `parent`. A thread created from a plain script has none, and its first message is the caller's text alone.
 
-An agent that wants only the caller's words reads after the first blank line.
+The paragraph is ordinary prompt text. It says which thread started the agent and where to look when the brief leaves something out. A blank line separates it from the caller's text, so an agent that wants only the caller's words reads after the first blank line.
 
 "First" means a turn whose process had no session to resume. So an agent that never sends `session` gets the paragraph again after each restart.
 
@@ -394,7 +461,7 @@ An agent that wants only the caller's words reads after the first blank line.
 
 When a caller passes `json_schema`, an agent with native structured output gets the schema directly. Otherwise the schema goes into the message, and the last JSON block of the answer is the result.
 
-A FAP spec gets `prompted` structured output unless set otherwise. The turn's `structured_output` or `structured_error` shows up in `thread_read`.
+An agent attached with a spec file always gets the second form, which its capabilities list as `structured_output: "prompted"`. The turn's `structured_output` or `structured_error` shows up in `thread_read`.
 
 ## Errors
 
