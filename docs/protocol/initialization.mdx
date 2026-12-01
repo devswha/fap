@@ -97,13 +97,16 @@ The host only sends `hello` to an agent that a spec file declares. A spec is a `
 | `fap` | number | yes | must be `1` |
 | `id` | string | yes | 2 to 32 of a-z 0-9 and `-`, starting with a letter |
 | `label` | string | yes | a display name |
-| `wire` | string | yes | `fap` or `terminal` |
+| `wire` | string | yes | `fap`, `terminal` or `acp` |
 | `command` | list of strings | yes | the agent's argv; a bare first word is looked up on PATH |
 | `default_model` | string | no | the model used when none is asked for |
 | `steer` | boolean | no | the agent answers `steer` frames (always false over a terminal) |
 | `resume` | boolean | no | the agent resumes the session `FAP_SESSION` names |
 | `usage` | string | no | what `usage` frames carry: `tokens` (the default), `tokens+cost` or `none` |
 | `env` | object of strings | no | extra environment for the agent |
+| `acp` | object | no | for `wire: "acp"`: the ACP versions offered, the preset map and the reasoning levels |
+
+An agent with `wire: "acp"` gets no `hello`. It speaks ACP, so the host opens it with ACP's own `initialize` instead, as [The ACP wire](/protocol/acp-wire#choosing-a-version) describes, and reads its capabilities from the answer.
 
 The checks are in [fap-spec.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/driver/fap-spec.ts). A file that fails them shows up under `rejected` in `harnesses()`, with a reason naming the field at fault, such as `FAP spec: fap: must be 1`. [Spec files](/examples/spec-files) walks through the fields.
 
@@ -137,7 +140,7 @@ The reply's `result` is the `hello` call's answer without `kind`.
 ```json
 { "jsonrpc": "2.0", "id": 1, "result": {
   "link": 1, "ops": ["thread_create", "thread_send", "..."], "access": "full",
-  "preset_ceiling": "full-access", "host_id": "...", "skill_head": "..." } }
+  "preset_ceiling": "full-access", "host_id": "...", "vocabularies": [1, 2], "skill_head": "..." } }
 ```
 
 | Field | Type | Required | Meaning |
@@ -149,6 +152,7 @@ The reply's `result` is the `hello` call's answer without `kind`.
 | `result.access` | string | yes | the host's access ceiling: `read`, `operate` or `full` |
 | `result.preset_ceiling` | string | yes | the most permissive preset a thread there may run with |
 | `result.host_id` | string | no | the id kept in `<state_dir>/host.json`; absent from an older host that predates it |
+| `result.vocabularies` | list of numbers | no | the [event vocabularies](/protocol/events#vocabulary-2) its `events` serves, such as `[1, 2]`; absent from a host that serves only vocabulary 1 |
 | `result.skill_head` | string | no | the commit the host's omo-harness checkout is at |
 
 The `Hello` type is in [link.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/link/link.ts), and the op list comes from [catalog.ts](https://github.com/sisyphuslabs/omo-harness-skill/blob/6e35377/scripts/src/ops/catalog.ts).
