@@ -1095,14 +1095,6 @@
     },
     {
       "type": "object",
-      "required": [
-        "kind",
-        "thread",
-        "seq",
-        "turn_id",
-        "at",
-        "v"
-      ],
       "properties": {
         "kind": {
           "type": "string",
@@ -1115,6 +1107,66 @@
         },
         "thread": {
           "type": "string"
+        },
+        "parent_turn_id": {
+          "type": "string"
+        },
+        "tool_call_id": {
+          "type": "string"
+        },
+        "native_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "agent_type": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "additional_directories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "running",
+            "requires_action",
+            "idle",
+            "completed",
+            "failed",
+            "cancelled",
+            "unknown"
+          ]
+        },
+        "state_snapshot": {
+          "type": "object"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "capabilities": {
+          "type": "object",
+          "properties": {
+            "cancel": {
+              "type": "object"
+            },
+            "message": {
+              "type": "object"
+            },
+            "_meta": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false
         },
         "seq": {
           "type": "integer",
@@ -1132,7 +1184,16 @@
         "v": {
           "const": 2
         }
-      }
+      },
+      "required": [
+        "kind",
+        "thread",
+        "seq",
+        "turn_id",
+        "at",
+        "v"
+      ],
+      "additionalProperties": false
     },
     {
       "type": "object",

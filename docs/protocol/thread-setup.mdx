@@ -287,6 +287,7 @@ The thread view carries these fields.
 | `reasoning` | string | no | Its reasoning level. |
 | `permission_preset` | string | yes | Its preset. |
 | `parent_thread` | string | no | The thread it was started from. |
+| `subagent` | object | no | Set on a [subagent](/protocol/events#subagents), a child the harness started: `{ parent_thread, parent_turn_id, tool_call_id?, native_id }`. |
 | `origin` | object | no | Who created it: the process or thread, its machine and its ancestors. |
 | `handed_skills` | number | yes | How many skills were handed over. |
 | `memory_dirs` | list of strings | yes | The memory folders named. |
