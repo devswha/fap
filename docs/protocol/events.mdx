@@ -316,7 +316,7 @@ A stream of vocabulary 2 yields these lines, and `turn_started`, `steered`, `tur
 | `commands` | none | `commands`: the whole current set of the agent's commands |
 | `compaction` | `compaction_id` | `status?`, `summary?`, `error?`, `tokens_before?`, `tokens_after?`, `trigger?`, `reason?` |
 | `compaction_chunk` | `compaction_id` | `content`: one block, appended to the summary |
-| `subagent` | `thread` | A child session: `title?`, `description?`, `state?` and its other details |
+| `subagent` | `thread` | A child thread the harness started: `parent_turn_id?`, `tool_call_id?`, `native_id?`, `title?`, `description?`, `agent_type?`, `cwd?`, `additional_directories?`, `state?`, `state_snapshot?`, `request_id?`, `capabilities?`. See [Subagents](#subagents) |
 | `request` | `request_id` | A permission request or question. See [Requests](/protocol/requests) |
 | `request_resolved` | `request_id` | How the request ended. See [Requests](/protocol/requests) |
 | `replay_complete` | none | The end of a replayed history |
@@ -327,6 +327,33 @@ A tool call's `status` is `pending`, `in_progress`, `paused`, `completed`, `fail
 A value starting with `_` in any enumerated field is an extension. A subscriber draws it generically and never mistakes it for a known value. A subscriber that meets a kind it doesn't know keeps it and passes it on.
 
 The reference host writes no kinds beyond this table, and no `_`-prefixed values except in a tool call's `status`: a status outside the six known ones is kept as an extension status: one the agent sent without `_` gets `_` in front (`queued` becomes `_queued`), and one it already prefixed passes unchanged. The tool call then also carries `agent_status`, the status exactly as the agent spelled it. What an agent sends that the host doesn't know arrives inside an `other` event. [`schema/events.json`](https://github.com/sisyphuslabs/fap/blob/main/schema/events.json) is generated from the reference host and lists exactly what it writes, so it is closed where this page leaves room for other hosts.
+
+### Subagents
+
+A subagent is a second agent the harness starts on its own inside one of a thread's turns, such as Claude Code's `Agent` tool or an ACP child session. A thread a caller starts with `thread_create` is not one.
+
+A subagent is a thread of its own, the **child**. It has its own id, its own event log and a parent link. Its messages, tool calls and requests are written to the child's stream and never to the parent's. The parent's stream holds one `subagent` row per child, upserted each time the child changes:
+
+| Field | Meaning |
+|---|---|
+| `thread` | The child's thread id. It is opaque: the parent link is in fields, not in the id |
+| `parent_turn_id` | The parent turn that started it |
+| `tool_call_id` | The parent's tool call that launched it, when the harness names one |
+| `native_id` | The harness's own id of the child (an ACP child `sessionId`, Claude's `agent_id`), for diagnostics |
+| `title`, `description`, `agent_type`, `cwd`, `additional_directories` | As the harness names them |
+| `state` | `running`, `requires_action`, `idle`, `completed`, `failed`, `cancelled` or `unknown` |
+| `state_snapshot` | The state as the harness sent it whole, such as ACP's stop reason and usage |
+| `request_id` | The child's open request, while `state` is `requires_action` |
+| `capabilities` | What a caller may do to the child now: `cancel` ([`entity_cancel`](/protocol/schema#entity_cancel) with `entity: "subagent"`) and `message` (`thread_send` to the child). Absent means neither. They can change while the child lives |
+
+The rules:
+
+- A child is announced by its row on the parent before any event of its own is stored.
+- A child's permission request is a `request` on the child's stream, and only there. So that a caller watching only the parent cannot miss it, the parent's row moves to `requires_action` and names the request. The caller answers with `request_answer({ thread: <child>, request_id, option_id })`, and the row goes back to `running`.
+- A child still working when the parent's turn ends stays `running`; the row is upserted again in the turn that sees it change.
+- The child's thread view carries `subagent: { parent_thread, parent_turn_id, tool_call_id?, native_id }`. Reading a child needs no new call: `thread_read`, `events` and `subscribe` take its thread id. Each stretch of the child's work, from `running` to its next `idle` or end, is one turn of the child.
+- `thread_send` to a child is refused `unsupported` unless the child offers `message`. No harness the reference host drives offers it today.
+- A host never makes a `subagent` row up from text. A harness that reports nothing about its children has no rows; the tool call that launched the child is all there is.
 
 ### Every thread gets vocabulary 2
 

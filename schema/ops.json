@@ -419,6 +419,10 @@
               }
             ],
             "description": "Instructions the agent combines with its own: append (the default) or override, as it advertises."
+          },
+          "sender": {
+            "type": "string",
+            "description": "Who sends: the message reaches the harness as [sender] message."
           }
         },
         "required": [],
@@ -470,6 +474,10 @@
           "summary": {
             "type": "string",
             "description": "A short label the turn is shown with."
+          },
+          "sender": {
+            "type": "string",
+            "description": "Who sends: the message reaches the harness as [sender] message."
           },
           "idempotency_key": {
             "type": "string",
@@ -1191,9 +1199,10 @@
             "type": "string",
             "enum": [
               "tool_call",
-              "terminal"
+              "terminal",
+              "subagent"
             ],
-            "description": "What the entity is."
+            "description": "What the entity is: a subagent is named by its thread id."
           },
           "entity_id": {
             "type": "string",

@@ -117,6 +117,8 @@ The host declares exactly what it serves for this thread. A capability the prese
 | `auth.terminal` | Always. A terminal sign-in method is handed to a person by `account_login`, never run |
 | `plan`, `session.compaction`, `session.configOptions` and its `boolean`, `session.notices`, `subagents` | Always. Each becomes an event kind |
 
+After a `subagent_update` announces a child, the agent's updates under the child's `sessionId` are folded into the child thread's stream, and a `session/request_permission` or `elicitation/create` naming the child is a request on the child. A child's `capabilities.cancel` object becomes the row's `cancel`; `entity_cancel` on the child sends `session/cancel` with the child's `sessionId` while it is offered.
+
 File and terminal methods exist on ACP v1 only. On `acp-v2` the host declares elicitation and terminal sign-in.
 
 ## Sessions

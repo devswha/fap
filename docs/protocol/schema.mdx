@@ -182,7 +182,7 @@ It answers `{ thread, entity, entity_id, cancelled: true }`. See [Tool calls](/p
 |---|---|---|---|
 | `thread` | string | yes | Id, name, alias, or &lt;device&gt;/&lt;whole id&gt;. |
 | `all_scope` | boolean |  | Reach every workspace's threads. |
-| `entity` | string | yes | What the entity is. One of `tool_call`, `terminal`. |
+| `entity` | string | yes | What the entity is. One of `tool_call`, `terminal`, `subagent`. A subagent is named by its child thread id, and is cancelled only while its row offers `capabilities.cancel`; otherwise the call answers `unsupported`. |
 | `entity_id` | string | yes | Its id, as the turn's events name it. |
 
 ## thread_retract

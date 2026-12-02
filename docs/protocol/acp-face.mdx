@@ -56,7 +56,9 @@ Any other ACP client takes the same command and arguments.
 | `authenticate`, `auth/login`, `logout`, `auth/logout` | `account_login`, `account_logout` | |
 | `tool_call/cancel`, `terminal/cancel` | `entity_cancel` | |
 
-In the other direction, every event of [vocabulary 2](/protocol/events#vocabulary-2) becomes its `session/update`. A [request](/protocol/requests) becomes `session/request_permission` or `elicitation/create` to the editor, and the editor's reply becomes `request_answer`. Because a session is created with `requests: "wait"`, the person in the editor answers every request, and no preset answers in their place.
+In the other direction, every event of [vocabulary 2](/protocol/events#vocabulary-2) becomes its `session/update`. A `subagent` row becomes `subagent_update`, its `sessionId` the child's thread id. The face does not yet forward the child's own updates under that id; an editor reads the child by loading it as a session of its own.
+
+ A [request](/protocol/requests) becomes `session/request_permission` or `elicitation/create` to the editor, and the editor's reply becomes `request_answer`. Because a session is created with `requests: "wait"`, the person in the editor answers every request, and no preset answers in their place.
 
 ## Files and terminals
 

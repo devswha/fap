@@ -121,6 +121,8 @@ The call's access level is `operate`. It answers once the runner has settled the
 
 While a request is pending, `thread_read` lists it under `requests`, beside `thread`. The thread view's own `requests` field is the thread's setting, `"wait"` or `{ answer_ms }`, and is absent under the default.
 
+A subagent's request is on the child thread, never on its parent: answer it with the child's thread id. The parent's `subagent` row names it in `request_id` while it waits (see [Subagents](/protocol/events#subagents)). The parent's runner holds it, so it can be answered while the parent's turn runs.
+
 A request is listed, and can be answered, only while the runner that raised it holds its turn. If that runner dies, the request is listed no more, `request_answer` answers `approval_unavailable`, and the next runner records it `cancelled`.
 
 ## Who may allow what
