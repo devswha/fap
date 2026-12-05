@@ -1,6 +1,29 @@
 {
   "$comment": "Generated from sisyphuslabs/omo-harness-skill scripts/src/ops by scripts/tools/render-ops-schema.ts",
   "version": 1,
+  "errors": [
+    "invalid_arguments",
+    "not_found",
+    "ambiguous_target",
+    "scope_denied",
+    "alias_taken",
+    "name_conflict",
+    "model_not_found",
+    "model_ambiguous",
+    "thinking_level_unsupported",
+    "message_too_large",
+    "cursor_stale",
+    "idempotency_conflict",
+    "unsupported",
+    "closed",
+    "harness_unavailable",
+    "device_unavailable",
+    "expected_turn_mismatch",
+    "driver_changed",
+    "writes_held",
+    "already_answered",
+    "approval_unavailable"
+  ],
   "ops": [
     {
       "name": "thread_create",
