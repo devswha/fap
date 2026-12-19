@@ -53,6 +53,24 @@
         "docs/protocol/events.mdx",
         "docs/protocol/initialization.mdx"
       ]
+    },
+    {
+      "id": "ack-window",
+      "spec": "specs/tla/ack-window.tla.ts",
+      "watch": [
+        "docs/protocol/prompt-turn.mdx",
+        "docs/protocol/events.mdx",
+        "docs/protocol/schema.mdx"
+      ]
+    },
+    {
+      "id": "queue-ack",
+      "spec": "specs/tla/queue-ack.tla.ts",
+      "watch": [
+        "docs/protocol/prompt-turn.mdx",
+        "docs/protocol/steering.mdx",
+        "docs/protocol/schema.mdx"
+      ]
     }
   ]
 }

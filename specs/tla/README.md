@@ -12,4 +12,7 @@ for spec in specs/tla/*.tla.ts; do tla "$spec" -noTE || exit 1; done
 - `session-launch` checks the saved session id and optional file at the next process launch. A parented process without a session gets the paragraph; a resumed one does not.
 - `queue-restart` starts after one answered prompt. Two queued prompts can race with process replacement and cancellation before dispatch. Only the first delivered prompt of a fresh replacement carries context. For negative controls, omit the pending reset at launch, reset it on resume too, or clear it at cancellation.
 
+- `ack-window` starts with the second prompt on the wire. Only its matching acceptance opens the response window. Drop untagged frames before acceptance and previous-turn tags even after it. Remove either guard in `receive` to see the difference.
+- `queue-ack` adds a third, locally queued turn. An agent's `queued` acknowledgement still occupies the wire. Allow dispatch while the middle turn is `queued` to violate exclusivity.
+
 `manifest.json` maps each model to its protocol documents. The models do not establish liveness, cover unbounded queues, or test an actual host. As negative controls in disposable copies, allow an unanswered pipe write to retry, remove the running-turn check from dispatch, or skip the host check in publish. Each change should produce a counterexample.
