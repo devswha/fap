@@ -1,0 +1,13 @@
+# Protocol interleavings
+
+These are bounded safety checks, not host implementations. From the repository root, with Node 24, Java and `tla-ts` 0.0.22 installed, run:
+
+```sh
+for spec in specs/tla/*.tla.ts; do tla "$spec" -noTE || exit 1; done
+```
+
+- `link-retry` follows one read or write on a pipe or per-call route. Only an unanswered pipe read can try again, once on a fresh pipe. An unanswered write may have run.
+- `queue-close` starts with one running turn, one follow-up and a live child. Interrupt, completion, retraction, dispatch and force close can race. A successful close requires an empty queue and a reaped child.
+- `remote-close` separates transport loss from host execution. A write can reach the host even after the caller loses its link. Queue publication must precede the closing transition, even if validation happened earlier. An accepted receipt stays valid when close later cancels the queued turn.
+
+`manifest.json` maps each model to its protocol documents. The models do not establish liveness, cover unbounded queues, or test an actual host. As negative controls in disposable copies, allow an unanswered pipe write to retry, remove the running-turn check from dispatch, or skip the host check in publish. Each change should produce a counterexample.
