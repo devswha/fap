@@ -368,6 +368,39 @@ Without a `prompt`, the create answers with the thread view only, and no agent p
 
 For a `wire: "terminal"` agent the bridge checks the terminal when a runner starts, not at `thread_create`. So such a refusal never fails the create. The thread exists, and its turn ends `error` with the reason in `turn.error`.
 
+### Proposed terminal reference
+
+A caller may want to show the live terminal that runs the agent. A host that can verify this association may include an optional `terminal_ref` on the thread view. This proposal adds no call or input field. The example shows part of a `thread_read` response.
+
+```json
+{
+  "thread": {
+    "thread": "00000000-0000-7000-8000-0000000000c1",
+    "terminal_ref": {
+      "provider": "herdr-core",
+      "terminal_id": "t42",
+      "instance_id": "00000000-0000-4000-8000-0000000000a1",
+      "ownership": "owned"
+    }
+  }
+}
+```
+
+All four fields are required when the object is present.
+
+| Field | Meaning |
+|---|---|
+| `provider` | The terminal runtime, for example `herdr-core`. |
+| `terminal_id` | The terminal's address on the host running this thread. |
+| `instance_id` | An opaque value for this instance of the terminal. It stays the same across runner reconnects and changes if the terminal is replaced, even at the same address. |
+| `ownership` | `owned` if the host manages the terminal for this thread, or `borrowed` if it belongs to someone else. |
+
+The first receipt can precede the agent's launch. A caller may find the reference on a later `thread_read`. Omit it when the host cannot verify the association, including after close. A runner's own terminal, a terminal launched by a tool and the agent's `session_id` serve different purposes. Never derive a reference from any of them or from a display name.
+
+Treat the reference as a hint. Before showing a terminal, check the caller's access and verify the current thread and terminal instance with the provider on the same host. For example, a herdr-core integration can check the address and compare the terminal's `fap.thread` and `fap.instance` labels with the whole thread id and `instance_id`. If any check fails, or the provider is unknown, keep the thread view and leave the terminal alone. A cached receipt or a pointer to another machine cannot establish a live match.
+
+The reference grants no access or control. Only one controller may drive the conversation at a time. Taking over requires a separate, explicit handoff that releases the previous controller and verifies the active conversation and terminal instance again. When closing a thread, the host may end its verified `owned` terminal. For `borrowed`, it must release the association and leave the terminal running, even on force close.
+
 ### Retrying a create
 
 A create repeated with the same `idempotency_key` and the same arguments answers the first thread. With other arguments it's `idempotency_conflict`.
