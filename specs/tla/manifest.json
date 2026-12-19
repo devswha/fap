@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "id": "link-retry",
+      "spec": "specs/tla/link-retry.tla.ts",
+      "watch": [
+        "schema/ops.json",
+        "docs/protocol/link.mdx",
+        "docs/protocol/errors.mdx"
+      ]
+    },
+    {
+      "id": "queue-close",
+      "spec": "specs/tla/queue-close.tla.ts",
+      "watch": [
+        "schema/ops.json",
+        "docs/protocol/schema.mdx",
+        "docs/protocol/thread-setup.mdx",
+        "docs/protocol/steering.mdx",
+        "docs/protocol/prompt-turn.mdx"
+      ]
+    },
+    {
+      "id": "remote-close",
+      "spec": "specs/tla/remote-close.tla.ts",
+      "watch": [
+        "schema/ops.json",
+        "docs/protocol/link.mdx",
+        "docs/protocol/errors.mdx",
+        "docs/protocol/thread-setup.mdx",
+        "docs/protocol/schema.mdx",
+        "docs/protocol/receipts.mdx"
+      ]
+    }
+  ]
+}
