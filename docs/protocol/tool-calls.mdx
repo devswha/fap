@@ -164,7 +164,7 @@ You choose the permission preset when you call `thread_create`.
 |---|---|---|---|
 | `harness` | string | yes | A harness id, as `harnesses()` lists them. |
 | `prompt` | string | no | The first message. Without it the thread waits for `thread_send`. |
-| `permission_preset` | string | no | `full-access`, `auto`, `accept-edits` or `read-only`, as the harness lists them. The default is `full-access`. |
+| `permission_preset` | string | no | `full-access`, `auto`, `accept-edits` or `read-only`, as the harness lists them. The [host's defaults](/protocol/schema#what-a-host-must-offer) apply within its preset ceiling. |
 
 A FAP agent receives the preset in its launch environment as `FAP_PRESET`.
 
@@ -205,16 +205,16 @@ The preset is one of `full-access`, `auto`, `accept-edits` or `read-only`. What 
 | Spec file with `wire: "acp"` | The spec maps each preset it offers to the agent's own mode or option. The agent's permission requests become [requests](/protocol/requests), which a caller or the preset answers, and the host declares file writes and terminals only under a preset that allows them. |
 | Built-in driver | The driver maps the preset to the agent's own permission mode, and the host answers whatever the agent still asks, as below. |
 
-The rest of this section is about built-in drivers. A runner, the host process that drives a thread's turns, has no human to ask. When the agent raises an approval or a question, the thread's preset answers it at once. The request is one of five kinds: `command`, `file_change`, `permission`, `question` or `other`.
+The rest of this section is about unattended runs where a runner has no human to ask. When the agent raises an approval or a question under `requests: "preset"`, the thread's preset answers it at once. The request is one of five kinds: `command`, `file_change`, `permission`, `question` or `other`. (An interactive host that keeps a person in the loop pairs the harness's ordinary mode with `requests: "wait"`, as [Requests](/protocol/requests#the-threads-requests-setting) describes.)
 
 | Preset | Requests the host allows |
 |---|---|
-| `full-access` | `command`, `file_change`, `permission` and `other`. It declines `question`, which only a person could answer. |
+| `full-access` | `command`, `file_change`, `permission` and `other`. It declines `question`, which needs a caller's answer. |
 | `accept-edits` | `file_change` only. |
 | `auto` | None. The agent's own policy has already let through what it could prove safe, and the host declines whatever it still asks. |
 | `read-only` | None. |
 
-Each answer is logged as a `notice` event, such as `declined command (read-only)` or `allowed file_change (accept-edits)`. On the ACP wire the answer is also a `request` and `request_resolved` pair, and a thread created with a `requests` setting lets a caller answer first. The table is in [approvals.ts](https://github.com/sisyphuslabs/fap-drivers/blob/e00a0e4/scripts/src/driver/approvals.ts), and [harnesses.md](https://github.com/sisyphuslabs/fap-drivers/blob/e00a0e4/references/harnesses.md) lists the mode each driver maps a preset to.
+Each answer is logged as a `notice` event, such as `declined command (read-only)` or `allowed file_change (accept-edits)`. On the ACP wire the answer is also a `request` and `request_resolved` pair, and `"wait"` or `{ answer_ms }` lets a caller answer first. The table is in [approvals.ts](https://github.com/sisyphuslabs/fap-drivers/blob/e00a0e4/scripts/src/driver/approvals.ts), and [harnesses.md](https://github.com/sisyphuslabs/fap-drivers/blob/e00a0e4/references/harnesses.md) lists the mode each driver maps a preset to.
 
 <img className="block dark:hidden" src="/images/diagrams/tool-calls-2-light.svg" alt="Diagram: a preset declines an approval" />
 <img className="hidden dark:block" src="/images/diagrams/tool-calls-2-dark.svg" alt="Diagram: a preset declines an approval" />

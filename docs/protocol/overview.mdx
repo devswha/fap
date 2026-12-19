@@ -108,7 +108,7 @@ Before any frame, the launch environment tells the agent what the turn runs with
 | `FAP_VERSION` | yes | The wire version, `1` |
 | `FAP_THREAD` | yes | The thread this process serves |
 | `FAP_MODEL` | yes | The model the caller named. When the caller named none, it's the spec's `default_model`, or `default` when the spec has none. FAP passes it on and checks nothing |
-| `FAP_PRESET` | yes | The permission preset, `full-access` unless the caller chose another |
+| `FAP_PRESET` | yes | The effective permission preset, reported in the thread view |
 | `FAP_REASONING` | no | The reasoning level. Set when the caller asked for one |
 | `FAP_SESSION` | no | Set when resuming. The `id` from the last `session` frame |
 | `FAP_SESSION_FILE` | no | Set when resuming. The `file` from the last `session` frame |
