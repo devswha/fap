@@ -32,6 +32,27 @@
         "docs/protocol/schema.mdx",
         "docs/protocol/receipts.mdx"
       ]
+    },
+    {
+      "id": "session-launch",
+      "spec": "specs/tla/session-launch.tla.ts",
+      "watch": [
+        "schema/ops.json",
+        "docs/protocol/initialization.mdx",
+        "docs/protocol/events.mdx",
+        "docs/protocol/prompt-turn.mdx"
+      ]
+    },
+    {
+      "id": "queue-restart",
+      "spec": "specs/tla/queue-restart.tla.ts",
+      "watch": [
+        "schema/ops.json",
+        "docs/protocol/prompt-turn.mdx",
+        "docs/protocol/thread-setup.mdx",
+        "docs/protocol/events.mdx",
+        "docs/protocol/initialization.mdx"
+      ]
     }
   ]
 }
