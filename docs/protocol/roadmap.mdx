@@ -372,9 +372,33 @@ A complete agent fits on one page. [fake-fap.ts](https://github.com/sisyphuslabs
 
 <Note>Planned. Structured output through a `submit_output` tool, and message queue editing through `thread_queue`.</Note>
 
-<Note>Planned. Additive extensions to the `fap: 1` agent wire so native `wire: "fap"` agents can accept [content blocks](/protocol/content) and raise [requests](/protocol/requests) without switching to ACP:
-- **Content blocks on `prompt` and `steer`**: an optional `content` field carrying FAP content blocks (gated by an optional `content` list in the spec file, e.g. `["image", "audio", "resource"]`, with `message` still populated for text-only fallback).
-- **Requests and answers**: an agent-to-host `{ "type": "request", "request_id", "request_kind", "approval_kind"?, "title", "description"?, "subject"?, "options"?, "schema"?, "url"?, "blocking": true, "turn_id"? }` frame paired with a host-to-agent `{ "type": "request_answer", "request_id", "outcome": "answered" | "cancelled", "option_id"?, "answer"?, "comment"? }` frame, mapped onto FAP's existing `request` / `request_resolved` events and `request_answer` op. Because `fap: 1` ignores unknown frame types and extra fields, both extensions are backward-compatible.</Note>
+### Proposed agent wire extensions
+
+These changes apply to the `fap: 1` agent wire. Neither is required by v1 today.
+
+**Content blocks.** A spec file can list the [content blocks](/protocol/content) the agent takes in an optional `content` list, for example `["image", "audio", "resource"]`. Only send supported blocks on `prompt` and `steer`. Keep `message` populated for text-only readers.
+
+**Requests and answers.** A host that can settle [requests](/protocol/requests) advertises this in its first `hello` on the agent's stdin.
+
+```json
+{ "type": "hello", "id": "h1", "fap": 1, "capabilities": { "requests": true } }
+```
+
+Only an explicit `capabilities.requests: true` on this connection permits the agent to send a blocking `request`. An older host omits the flag. If the flag is absent or false, the agent must neither send a request nor wait for a reply. If the turn needs approval, leave the action unperformed and end the turn with `turn_ended`, `status: "error"` and an explanation. Check the flag again after every restart. The caller's Link `hello` and the spec file's `content` list do not enable requests.
+
+With the flag set, the agent can ask during an active turn. The host maps the request onto a `request` event and settles it under the thread's policy. For example, the agent sends this line.
+
+```json
+{ "type": "request", "turn_id": "t0001", "request_id": "r1", "request_kind": "permission", "approval_kind": "command", "title": "Run tests", "blocking": true, "options": [{ "option_id": "allow", "name": "Allow once", "option_kind": "allow_once" }, { "option_id": "reject", "name": "Reject", "option_kind": "reject_once" }] }
+```
+
+The request can also carry `description`, `subject`, `schema` and `url` as defined for the request event. The host records `request_resolved` and replies once with the matching turn and request IDs. A caller's `request_answer` or a preset decision can supply the answer.
+
+```json
+{ "type": "request_answer", "turn_id": "t0001", "request_id": "r1", "outcome": "answered", "option_id": "reject" }
+```
+
+For a request without options, the reply carries `answer` in place of `option_id`. It may also carry `comment`. On cancellation, the host sends `outcome: "cancelled"` without an answer. An abort or a closed input ends the wait even if no reply arrives. An unanswered request never authorizes the action.
 
 ## Open questions
 
