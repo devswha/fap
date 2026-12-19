@@ -28,7 +28,7 @@ sequenceDiagram
 
 </Accordion>
 
-A request is always recorded as a pair of events, even when nobody waits for an answer. The thread's preset answers at once by default, as it did before requests existed, and the pair then says so with `outcome: "auto"`.
+A request is always recorded as a pair of events, even when nobody waits for an answer. The reference host defaults to an immediate preset answer, recorded as `outcome: "auto"`. An interactive host may wait for a person by default.
 
 Every subscriber that reads [vocabulary 2](/protocol/events#vocabulary-2) sees the `request`. The first valid answer resolves it everywhere.
 
@@ -42,7 +42,7 @@ Every subscriber that reads [vocabulary 2](/protocol/events#vocabulary-2) sees t
 | `{ "answer_ms": <n> }` | The request waits up to `n` milliseconds, from 1 to 3600000, for a caller's answer. When the window closes, the preset's answer goes to the agent and the request ends `timed_out`. |
 | `"wait"` | No window and no fallback. The request ends only by an answer, or `cancelled` when the turn is interrupted or ends. |
 
-An interactive host that requires a person to approve actions may default `requests` to `"wait"` and refuse `"preset"` or `{ "answer_ms" }` with `unsupported` (`details.reason: "request_fallback_unsupported"`). In that case, `thread_create` and `thread_read` report `requests: "wait"` on the thread view so callers know no automatic fallback will run.
+An interactive host that requires a person to approve actions may default `requests` to `"wait"` and refuse `"preset"` or `{ "answer_ms": <n> }` with `unsupported` (`details.reason: "request_fallback_unsupported"`). In that case, `thread_create` and `thread_read` report `requests: "wait"` on the thread view so callers know no automatic fallback will run.
 
 ```js
 const created = await fap.thread_create({
@@ -124,7 +124,7 @@ The call's access level is `operate`. It answers once the runner has settled the
 { "kind": "ok", "thread": "00000000-0000-7000-8000-0000000000c1", "request_id": "r1", "outcome": "answered" }
 ```
 
-While a request is pending, `thread_read` lists it under `requests`, beside `thread`. The thread view's own `requests` field is the thread's setting, `"wait"` or `{ answer_ms }`, and is absent under the default.
+While a request is pending, `thread_read` lists it under `requests`, beside `thread`. The field `thread.requests` reports the effective setting. Only `"preset"` may be omitted. An omitted field means `"preset"`. A host that chose `"wait"` by default must still return `thread.requests: "wait"`.
 
 A subagent's request is on the child thread, never on its parent: answer it with the child's thread id. The parent's `subagent` row names it in `request_id` while it waits (see [Subagents](/protocol/events#subagents)). The parent's runner holds it, so it can be answered while the parent's turn runs.
 
@@ -134,7 +134,9 @@ A request is listed, and can be answered, only while the runner that raised it h
 
 A preset never grants anything that outlasts the request. Its answer picks the first `allow_once` option, never `allow_always`.
 
-A caller's allow is held to the host's [preset ceiling](/protocol/schema#host-ceilings). An allow of a kind that ceiling wouldn't allow is refused with `scope_denied` and reason `preset_ceiling`, so a host held to `read-only` cannot have a command approved through it. An interactive host may also apply a human-only ceiling to agent callers so that only a person can answer permission requests while agents can still answer elicitations (`scope_denied` with reason `preset_ceiling`). An option whose kind is `reject_once` or `reject_always` always passes when the caller is allowed to answer permissions. Any other option, including one with no kind or a kind the host doesn't know, needs the ceiling to allow the request's kind, and a request that names no `approval_kind` is held to `permission`. The answer to a question always passes.
+A caller's allow is held to the host's [preset ceiling](/protocol/schema#host-ceilings). An allow of a kind that ceiling wouldn't allow is refused with `scope_denied` and reason `preset_ceiling`, so a host held to `read-only` cannot have a command approved through it. A caller allowed to answer permissions may always choose `reject_once` or `reject_always`. Any other option, including one with no kind or a kind the host doesn't know, needs the ceiling to allow the request's kind, and a request that names no `approval_kind` is held to `permission`. The preset ceiling permits answers to questions.
+
+On a thread with `requests: "wait"`, an interactive host may reserve permission decisions for people. It checks the caller's identity before checking the chosen option. It refuses **any** agent answer to a permission request, including a rejection, with `scope_denied`, `details.reason: "preset_ceiling"` and `details.human_required: true`. The request stays pending. The agent should show it to a person and wait for `request_resolved`. This policy still permits agents to answer elicitations.
 
 The preset's own answer follows this table, by the request's approval kind.
 
@@ -145,7 +147,7 @@ The preset's own answer follows this table, by the request's approval kind.
 | `auto` | None |
 | `read-only` | None |
 
-An elicitation is a question only a person can answer, so its fallback declines under every preset.
+An elicitation needs a caller's answer. Its fallback declines under every preset.
 
 ## Errors
 
@@ -154,7 +156,8 @@ An elicitation is a question only a person can answer, so its fallback declines 
 | `already_answered` | The request was resolved already. `details.outcome` says how. A resolved request stays in the log, so its id never becomes `not_found`. | Read the `request_resolved` event. |
 | `approval_unavailable` | No runner holds the request's turn, so nothing can deliver the answer, or the runner didn't take the answer within 20 seconds. | Read the thread. |
 | `not_found` | The thread never raised a request with that id. `details.request_id` names it. | Check `thread_read`'s `requests`. |
-| `scope_denied` with reason `preset_ceiling` | An allow of a kind above the host's preset ceiling. | Answer with a rejection. |
+| `scope_denied` with reason `preset_ceiling` | The caller may answer but the requested allow exceeds the preset ceiling. | Choose a rejection option if available. |
+| `scope_denied` with reason `preset_ceiling` and `human_required: true` | Only a person may decide this permission request. | Leave it pending for a person. Do not retry with a rejection. |
 | `invalid_arguments` | The `option_id` isn't one of the request's options, or a request without options was answered with no `answer`, or an elicitation's `answer` isn't `{ action, content? }` with a known `action`. | Answer with one of the request's options, or an `answer` of the right shape. |
 
 ## Versioning and compatibility

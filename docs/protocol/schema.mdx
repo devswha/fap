@@ -76,7 +76,7 @@ The reference host also lists eight host-specific coordination ops in its `ops` 
 | `thread_send` with `delivery: "follow_up"` on a thread whose turn is running | queue the message as its own turn behind the running one, answer `delivery: "follow_up"` with that turn's `turn_id`, run queued turns one at a time in order, and show them as `queued` in `thread_read` | (none: refusing a send because the agent is busy breaks every caller that sends twice) |
 | `thread_send` with `delivery: "auto"` (the default) on a thread whose turn is running | steer the running turn where the harness lists `steer: true`, and otherwise queue the message exactly as `follow_up` does | (none) |
 | `delivery: "steer"` | steer only where the harness lists `steer: true` | listing `steer: false` and answering `unsupported`, so the caller sends `follow_up` instead |
-| `permission_preset` | apply every preset a harness lists in `capabilities.presets` | not listing it. A preset the harness doesn't list answers `unsupported` with `details.supported`. When the caller leaves `permission_preset` out, the reference host uses `full-access` if the harness lists it and otherwise the first preset it lists; an interactive host whose policy requires a person in the loop may default to its safest offered preset instead. Either way, `thread_create` and `thread_read` report the preset in use |
+| `permission_preset` | apply every preset a harness lists in `capabilities.presets` | not listing it. A preset the harness doesn't list answers `unsupported` with `details.supported`. For an omitted `permission_preset`, consider only presets at or below the host's ceiling. The reference host uses `full-access` if available, otherwise the first remaining preset. An interactive host may choose the least permissive remaining preset. If none remain, refuse the create with `scope_denied`. Either way, `thread_create` and `thread_read` report the preset in use |
 | `models` | answer for every harness it lists | answering `unsupported` with reason `models_unlisted` (the harness then takes any model name), or leaving `models` out of `ops` |
 | `fork_from` | continue a copy of the named thread's conversation where the harness lists `fork: true` | listing `fork: false` and answering `unsupported` |
 | `json_schema` | apply it where the harness lists `structured_output` (`native` or `prompted`) | leaving `structured_output` out of that harness's `capabilities` and answering `unsupported` |
@@ -127,7 +127,7 @@ It answers `{ thread, prompt?, skipped? }`, where `thread` is the thread view an
 | `fork_from` | string |  | A thread of the harness to continue a copy of. |
 | `surface` | string |  | A surface id. Default: the first usable. |
 | `reasoning` | string |  | Default: the harness's. One of `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. |
-| `permission_preset` | string |  | Default: full-access. One of `full-access`, `auto`, `accept-edits`, `read-only`. |
+| `permission_preset` | string |  | One of `full-access`, `auto`, `accept-edits`, `read-only`. See [host defaults](#what-a-host-must-offer) and [ceilings](#host-ceilings). |
 | `skills` | list of strings |  | Skills the first turn activates. |
 | `add_dirs` | list of strings |  | Extra folders, against cwd. |
 | `extra_args` | list of strings |  | Appended to the harness argv. |
@@ -138,7 +138,7 @@ It answers `{ thread, prompt?, skipped? }`, where `thread` is the thread view an
 | `json_schema` | object |  | What each answer satisfies. |
 | `writes` | list of strings |  | PR refs, branches or files no other live thread may write. |
 | `checks` | list of objects |  | Commands the runner runs after every turn; receipts in turn.checks. |
-| `requests` | `preset`, `wait` or object |  | Who answers the harness's requests. Default: preset, at once. |
+| `requests` | `preset`, `wait` or object |  | The reference host defaults to `"preset"`. An interactive host may default to [`"wait"`](/protocol/requests#the-threads-requests-setting). |
 | `config` | object |  | The agent's config options to start with, by option id; applied when the session opens. |
 | `session` | string |  | One of the agent's own sessions, continued as this thread; its history is replayed. |
 | `client` | object |  | The client creating the thread: what it can draw is declared to the agent. |

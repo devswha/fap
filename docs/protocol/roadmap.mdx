@@ -381,5 +381,5 @@ Three earlier questions are answered.
 | Question | Answer |
 |---|---|
 | One generic ACP driver, or one per vendor | One generic [ACP wire](/protocol/acp-wire). What differs between agents is read from what they advertise or written in their spec file, never branched on by name. A spec maps each preset it offers to the agent's own mode or option, and without a map the agent offers `full-access` only, since an ACP permission request is advisory |
-| The default for an approval raised on another device | The preset answers at once, and the decision is recorded as a [request](/protocol/requests) pair. A thread created with `requests: { answer_ms }` waits that long for a caller first, and one created with `requests: "wait"` has no fallback |
+| The default for an approval raised on another device | The reference host defaults to answering by preset, recorded as a [request](/protocol/requests) pair. An interactive host may default to `requests: "wait"`. A thread created with `requests: { answer_ms }` waits that long for a caller first, and one created with `requests: "wait"` has no fallback |
 | ACP v1 or v2 | Both. Each version is a surface of the wire, `acp-v1` and `acp-v2`, and a thread keeps its version. The built-in agents list `acp-v1` first while ACP calls v2 a Preview |

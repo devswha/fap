@@ -203,7 +203,7 @@ The schema has no required field, but a create without `harness` answers `invali
 | `cwd` | string | no | A folder on that machine. Relative paths resolve against the workspace, which is also the default. |
 | `model` | string | no | A model id, as `models` lists them. Defaults to the driver's default. |
 | `reasoning` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | no | One the harness lists. Defaults to the harness's. |
-| `permission_preset` | `full-access`, `auto`, `accept-edits`, `read-only` | no | One the harness lists. Defaults to `full-access` when the harness lists it, else to the first preset it lists ([What a host must offer](/protocol/schema#what-a-host-must-offer)). |
+| `permission_preset` | `full-access`, `auto`, `accept-edits`, `read-only` | no | One the harness lists. The reference host prefers `full-access` within the host's ceiling. An interactive host may prefer the least permissive option. See [host defaults](/protocol/schema#what-a-host-must-offer). |
 | `idempotency_key` | string | no | A repeat with this key answers the first create. |
 | `fork_from` | string | no | A thread of the same harness whose conversation the new one continues a copy of. |
 | `surface` | string | no | A surface id. Defaults to the first usable one, and it never changes afterwards. |
@@ -218,7 +218,7 @@ The schema has no required field, but a create without `harness` answers `invali
 | `writes` | list of strings | no | PR refs, branches or files no other live thread may write. |
 | `checks` | list of objects | no | Commands the runner runs after every turn: `{ id, command, cwd?, inputs?, artifacts?, timeout_ms? }`. |
 | `content` | list of blocks | no | The first message as [content blocks](/protocol/content), instead of `prompt`. |
-| `requests` | `preset`, `wait` or `{ answer_ms }` | no | How long the agent's [requests](/protocol/requests) wait for a caller before the preset answers. Defaults to `preset`, which answers at once. |
+| `requests` | `preset`, `wait` or `{ answer_ms }` | no | How long [requests](/protocol/requests) wait for an answer. The reference host defaults to `"preset"`. An interactive host may default to `"wait"`. |
 | `mcp_servers` | list of objects | no | MCP servers the agent connects to, sent at every session open: `{ type?: "stdio", name, command, args?, env? }` or `{ type: "http" \| "sse", name, url, headers? }`, each on a transport the agent advertises. Their `env` and header values are secrets, and a later runner needs them again through `thread_send({ mcp_values })`. See [The ACP wire](/protocol/acp-wire#mcp-servers-additional-directories-and-a-system-prompt). |
 | `system_prompt` | string or object | no | Instructions the agent combines with its own: a text, or `{ text, mode? }` with `mode` `append` (the default) or `override`, as the agent advertises. |
 | `config` | object | no | Config option values by id, set before the first turn. See [Configuration](#configuration). |
@@ -285,7 +285,8 @@ The thread view carries these fields.
 | `cwd` | string | yes | Its working folder. |
 | `model` | string | yes | Its model. |
 | `reasoning` | string | no | Its reasoning level. |
-| `permission_preset` | string | yes | Its preset. |
+| `permission_preset` | string | yes | The preset in use, including when chosen by the host. |
+| `requests` | `preset`, `wait` or `{ answer_ms }` | no | The effective [request policy](/protocol/requests#the-threads-requests-setting). Only `preset` may be omitted. |
 | `parent_thread` | string | no | The thread it was started from. |
 | `subagent` | object | no | Set on a [subagent](/protocol/events#subagents), a child the harness started: `{ parent_thread, parent_turn_id, tool_call_id?, native_id }`. |
 | `origin` | object | no | Who created it: the process or thread, its machine and its ancestors. |
